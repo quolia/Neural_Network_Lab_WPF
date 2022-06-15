@@ -1,5 +1,5 @@
 TaskFunction:CountDots
-Task_CountDots_InputCount:784
+Task_CountDots_InputCount:780
 Task_CountDots_MinNumber:0
 Task_CountDots_MaxNumber:20
 InputDataFunction.CountDots:FlatRandom
@@ -12,7 +12,7 @@ RandomizeFunction.637015441499727363:Centered
 LearningRate.637015441499727363:0.03
 IsNetworkEnabled.637015441499727363:1
 CostFunction.637015441499727363:MSE
-BackPropogationStrategy.637015441499727363:Always
+BackPropagationStrategy.637015441499727363:Always
 InputInitial0.637056097209864164:0
 InputInitial1.637056097209864164:1
 ActivationFunction.637056097209864164:None
