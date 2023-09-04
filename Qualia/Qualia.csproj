@@ -71,6 +71,8 @@
   </PropertyGroup>
   <PropertyGroup>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Authors>echo</Authors>
+    <Description>Neural Networks Lab.</Description>
   </PropertyGroup>
   <ItemGroup>
     <Compile Update="Controls\Presenter\PresenterControl.cs">
