@@ -11,6 +11,9 @@ public sealed class ListX<T>(int capacity) where T : ListXNode<T>
 
     public T this[int index] => _array[index];
 
+    // Direct access to the nodes for the hot loops. Do not modify the array.
+    public T[] Items => _array;
+
     public int Count => _array.Length;
 
     public void Add(T node)

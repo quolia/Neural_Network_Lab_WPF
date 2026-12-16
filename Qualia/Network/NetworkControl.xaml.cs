@@ -354,16 +354,9 @@ public sealed partial class NetworkControl : BaseUserControl
 
         network.ActivateNetwork();
 
-        LayerDataModel prevLayer = null;
-
         var ctlLayers = GetLayersControls();
         for (var layerInd = 0; layerInd < ctlLayers.Count; ++layerInd)
         {
-            if (layerInd > 0)
-            {
-                prevLayer = network.Layers[layerInd - 1];
-            }
-
             var layer = network.Layers[layerInd];
 
             layer.VisualId = ctlLayers[layerInd].VisualId;
@@ -384,18 +377,6 @@ public sealed partial class NetworkControl : BaseUserControl
 
                     neuron.PositiveTargetValue = ctlNeurons[neuronInd].PositiveTargetValue;
                     neuron.NegativeTargetValue = ctlNeurons[neuronInd].NegativeTargetValue;
-                }
-                    
-                if (!isCopy && prevLayer != null)
-                {
-                    neuron.WeightsToPreviousLayer = new(prevLayer.Neurons.Count);
-
-                    var prevNeuronModel = prevLayer.Neurons.First;
-                    while (prevNeuronModel != null)
-                    {
-                        neuron.WeightsToPreviousLayer.Add(new(prevNeuronModel, prevNeuronModel.WeightTo(neuron)));
-                        prevNeuronModel = prevNeuronModel.Next;
-                    }
                 }
             }
         }

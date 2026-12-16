@@ -9,9 +9,11 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
     public readonly int Id;
     public long VisualId;
 
-    public double X; // Value used as a parameter of activation function.
-    public double Activation;
-    public double Error;
+    // The neuron state is stored in the arrays of its layer (see LayerDataModel),
+    // so that FeedForward and BackPropagation can work with contiguous memory.
+    private readonly double[] _x;
+    private readonly double[] _activations;
+    private readonly double[] _errors;
 
     public ActivationFunction ActivationFunction;
     public double ActivationFunctionParam;
@@ -20,18 +22,49 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
 
     public double Target;
 
-    public ListX<ForwardNeuron> WeightsToPreviousLayer;
-
     public string Label; // Neuron text description.
 
     public double PositiveTargetValue; // Neuron positive target.
     public double NegativeTargetValue; // Neuron negative target.
 
-    public NeuronDataModel(int id, int weightsCount)
+    public NeuronDataModel(int id, LayerDataModel layer)
     {
-        Weights = new ListX<WeightDataModel>(weightsCount);
         Id = id;
-        Range.For(weightsCount, i => Weights.Add(new(i)));
+
+        _x = layer.X;
+        _activations = layer.Activations;
+        _errors = layer.Errors;
+
+        var weightsCount = layer.WeightsPerNeuron;
+        var weightsOffset = id * weightsCount;
+
+        Weights = new ListX<WeightDataModel>(weightsCount);
+        Range.For(weightsCount, i => Weights.Add(new(i, layer.Weights, weightsOffset + i)));
+    }
+
+    // Value used as a parameter of activation function.
+    public double X
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _x[Id];
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        set => _x[Id] = value;
+    }
+
+    public double Activation
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _activations[Id];
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        set => _activations[Id] = value;
+    }
+
+    public double Error
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _errors[Id];
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        set => _errors[Id] = value;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -41,19 +74,19 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
     public WeightDataModel WeightTo(NeuronDataModel neuron) => Weights[neuron.Id];
 }
 
-public sealed class WeightDataModel(int id) : ListXNode<WeightDataModel>
+// The weight value is stored in the weights matrix of its layer (see LayerDataModel).
+public sealed class WeightDataModel(int id, double[] weights, int index) : ListXNode<WeightDataModel>
 {
     public readonly int Id = id;
-    public double Weight;
+
+    public double Weight
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => weights[index];
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        set => weights[index] = value;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Add(double weight) => Weight += weight;
-}
-
-public sealed class ForwardNeuron(NeuronDataModel neuron, WeightDataModel weight) : ListXNode<ForwardNeuron>
-{
-    public readonly NeuronDataModel Neuron = neuron;
-    public readonly WeightDataModel Weight = weight;
-
-    public double AxW => Neuron.Activation * Weight.Weight;
 }

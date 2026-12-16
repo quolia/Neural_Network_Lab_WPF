@@ -256,6 +256,8 @@ public sealed class NetworksManager
 
         // copy first layer state and last layer targets to other networks
 
+        var baseInputLayer = baseNetwork.Layers.First;
+
         var network = baseNetwork.Next;
         while (network != null)
         {
@@ -267,20 +269,12 @@ public sealed class NetworksManager
 
             network.BackPropagationStrategy.PrepareForRound(network);
 
-            var baseNeuron = baseNetwork.Layers.First.Neurons.First;
-            var neuron = network.Layers.First.Neurons.First;
+            var inputLayer = network.Layers.First;
+            Array.Copy(baseInputLayer.X, inputLayer.X, inputLayer.X.Length);
+            Array.Copy(baseInputLayer.Activations, inputLayer.Activations, inputLayer.Activations.Length);
 
-            while (neuron != null)
-            {
-                neuron.X = baseNeuron.X;
-                neuron.Activation = baseNeuron.Activation;
-
-                neuron = neuron.Next;
-                baseNeuron = baseNeuron.Next;
-            }
-
-            baseNeuron = baseNetwork.Layers.Last.Neurons.First;
-            neuron = network.Layers.Last.Neurons.First;
+            var baseNeuron = baseNetwork.Layers.Last.Neurons.First;
+            var neuron = network.Layers.Last.Neurons.First;
 
             while (neuron != null)
             {

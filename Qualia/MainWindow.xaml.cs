@@ -1131,10 +1131,12 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                     doRenderStatistics?.Invoke();
 
                     Thread.CurrentThread.Priority = priority;
-                    Threads.SetThreadPriority(ThreadPriorityLevel.Normal);      
+                    Threads.SetThreadPriority(ThreadPriorityLevel.Normal);
                 });
 
-                Thread.Sleep(1);
+                // Give the processor to another thread if it waits for it.
+                // Thread.Sleep(1) is not used here: it lasts up to the system timer interval (~15 ms).
+                Thread.Yield();
             }
 
             swCurrentMiscCodeTime.Stop();
