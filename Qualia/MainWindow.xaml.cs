@@ -1526,7 +1526,7 @@ public sealed partial class Main : WindowResizeControl, IDisposable
     private void MenuVersion_OnClick(object sender, RoutedEventArgs e)
     {
         (var version, var date) = VersionHelper.GetVersion();
-        MessageBox.Show($"Version: {version}\n\nBuilt on: {date}\n\nAuthor: echo",
+        MessageBox.Show($"Version: {version}\n\nBuilt on: {date}\n\n",
             "Info",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
