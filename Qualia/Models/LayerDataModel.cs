@@ -19,6 +19,11 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     public readonly double[] Weights;
     public readonly int WeightsPerNeuron;
 
+    // The optimizer state of every weight, laid out as Weights, created on the first use:
+    // Momentum keeps the velocities in Moments1, Adam keeps the first and the second moments.
+    public double[] Moments1;
+    public double[] Moments2;
+
     // Scratch buffers for FeedForward and BackPropagation:
     // the indexes of the active neurons and their activation function derivatives.
     public readonly int[] ActiveNeurons;

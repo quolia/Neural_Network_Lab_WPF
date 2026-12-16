@@ -53,8 +53,13 @@ public sealed partial class NetworkControl : BaseUserControl
                 .Initialize(defaultValue: 0.03)
                 .SetUIParam(Notification.ParameterChanged.NetworkLearningRate),
 
+            CtlOptimizer
+                .Initialize(nameof(Optimizer.SGD))
+                .SetUIParam(Notification.ParameterChanged.NetworkUpdated),
+
             CtlCostFunction
-                .Initialize(nameof(CostFunction.MeanSquaredError)),
+                .Initialize(nameof(CostFunction.MeanSquaredError))
+                .SetUIParam(Notification.ParameterChanged.NetworkUpdated),
 
             CtlBackPropagationStrategy
                 .Initialize(nameof(BackPropagationStrategy.Always))
@@ -235,6 +240,9 @@ public sealed partial class NetworkControl : BaseUserControl
         CtlRandomizeFunction
             .Fill<RandomizeFunction>(this.GetConfig());
 
+        CtlOptimizer
+            .Fill<Optimizer>(this.GetConfig());
+
         CtlCostFunction
             .Fill<CostFunction>(this.GetConfig());
 
@@ -364,6 +372,7 @@ public sealed partial class NetworkControl : BaseUserControl
             InputInitial0 = _inputLayer.Initial0,
             InputInitial1 = _inputLayer.Initial1,
             CostFunction = CostFunction.GetInstance(CtlCostFunction),
+            Optimizer = Optimizer.GetInstance(CtlOptimizer),
             BackPropagationStrategy = BackPropagationStrategy.GetInstance(CtlBackPropagationStrategy),
             IsAdjustFirstLayerWeights = _inputLayer.IsAdjustFirstLayerWeights,
             PlotterStatistics = new(),
@@ -491,6 +500,7 @@ public sealed partial class NetworkControl : BaseUserControl
         newNetwork.CtlRandomizeFunction.Value = CtlRandomizeFunction.Value;
         newNetwork.CtlRandomizeFunctionParam.Value = CtlRandomizeFunctionParam.Value;
         newNetwork.CtlLearningRate.Value = CtlLearningRate.Value;
+        newNetwork.CtlOptimizer.Value = CtlOptimizer.Value;
         newNetwork.CtlCostFunction.Value = CtlCostFunction.Value;
         newNetwork.CtlBackPropagationStrategy.Value = CtlBackPropagationStrategy.Value;
 

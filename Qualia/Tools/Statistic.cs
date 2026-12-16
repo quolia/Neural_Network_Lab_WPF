@@ -7,6 +7,7 @@ public class Statistics
     public long Rounds;
     public long CorrectRoundsTotal;
     public long CorrectRounds;
+    public long CorrectRoundsInRow;
     public double Percent;
     public double MaxPercent;
     public double CostSum;

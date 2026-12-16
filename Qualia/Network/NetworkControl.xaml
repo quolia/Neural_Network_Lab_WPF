@@ -34,6 +34,10 @@
                 <values:DoubleValueControl x:Name="CtlLearningRate" MinWidth="60" DefaultValue="0.05" Text="0.05" MaxValue="100" MinValue="-1" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
+                <values:TextControl Text="Optimizer:" />
+                <values:SelectorControl x:Name="CtlOptimizer" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
                 <values:TextControl Text="Cost function:" />
                 <values:SelectorControl x:Name="CtlCostFunction" />
             </StackPanel>

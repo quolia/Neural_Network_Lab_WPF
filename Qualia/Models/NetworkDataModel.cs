@@ -29,6 +29,11 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
 
     public CostFunction CostFunction;
     public BackPropagationStrategy BackPropagationStrategy;
+    public Optimizer Optimizer;
+
+    // Adam: AdamBeta1 ^ step and AdamBeta2 ^ step, for the bias correction.
+    private double _adamBeta1Power = 1;
+    private double _adamBeta2Power = 1;
 
     public Statistics Statistics;
     public PlotterStatistics PlotterStatistics;
@@ -115,10 +120,17 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             var nextNeurons = nextLayer.Neurons.Items;
             var nextActivations = nextLayer.Activations;
 
-            for (var j = 0; j < nextNeurons.Length; ++j)
+            if (nextLayer == lastLayer && CostFunction is { IsSoftmaxOutput: true })
             {
-                var neuron = nextNeurons[j];
-                nextActivations[j] = neuron.ActivationFunction.Do(sums[j], neuron.ActivationFunctionParam);
+                Softmax(sums, nextActivations);
+            }
+            else
+            {
+                for (var j = 0; j < nextNeurons.Length; ++j)
+                {
+                    var neuron = nextNeurons[j];
+                    nextActivations[j] = neuron.ActivationFunction.Do(sums[j], neuron.ActivationFunctionParam);
+                }
             }
 
             layer = nextLayer;
@@ -133,15 +145,36 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
         var activations = lastLayer.Activations;
         var errors = lastLayer.Errors;
 
-        for (var j = 0; j < neurons.Length; ++j)
+        if (CostFunction.IsSoftmaxOutput)
         {
-            var neuron = neurons[j];
-            errors[j] = CostFunction.Derivative(this, neuron) * neuron.ActivationFunction.Derivative(x[j], activations[j], neuron.ActivationFunctionParam);
+            // Softmax with cross entropy: the derivative by the sum is already the error.
+            for (var j = 0; j < neurons.Length; ++j)
+            {
+                errors[j] = CostFunction.Derivative(this, neurons[j]);
+            }
+        }
+        else
+        {
+            for (var j = 0; j < neurons.Length; ++j)
+            {
+                var neuron = neurons[j];
+                errors[j] = CostFunction.Derivative(this, neuron) * neuron.ActivationFunction.Derivative(x[j], activations[j], neuron.ActivationFunctionParam);
+            }
         }
 
         var layer = lastLayer;
         var finalLayer = IsAdjustFirstLayerWeights ? Layers.First : Layers.First.Next;
         var learningRate = LearningRate;
+
+        var optimizer = Optimizer?.Kind ?? OptimizerKind.Sgd;
+        double adamCorrection1 = 0, adamCorrection2 = 0;
+        if (optimizer == OptimizerKind.Adam)
+        {
+            _adamBeta1Power *= Optimizer.AdamBeta1;
+            _adamBeta2Power *= Optimizer.AdamBeta2;
+            adamCorrection1 = 1 / (1 - _adamBeta1Power);
+            adamCorrection2 = 1 / (1 - _adamBeta2Power);
+        }
 
         while (layer != finalLayer)
         {
@@ -177,10 +210,40 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             AccumulateErrors(errors, weights, prevErrors, active, derivatives, activeCount);
 
             // 2. The weights update.
-            for (var k = 0; k < activeCount; ++k)
+            switch (optimizer)
             {
-                var i = active[k];
-                UpdateWeights(new Span<double>(weights, i * count, count), errors, prevActivations[i], learningRate);
+                case OptimizerKind.Momentum:
+                {
+                    var velocities = prevLayer.Moments1 ??= new double[weights.Length];
+                    for (var k = 0; k < activeCount; ++k)
+                    {
+                        var i = active[k];
+                        UpdateWeightsMomentum(new Span<double>(weights, i * count, count), new Span<double>(velocities, i * count, count), errors, prevActivations[i], learningRate);
+                    }
+
+                    break;
+                }
+                case OptimizerKind.Adam:
+                {
+                    var m = prevLayer.Moments1 ??= new double[weights.Length];
+                    var v = prevLayer.Moments2 ??= new double[weights.Length];
+                    for (var k = 0; k < activeCount; ++k)
+                    {
+                        var i = active[k];
+                        UpdateWeightsAdam(new Span<double>(weights, i * count, count), new Span<double>(m, i * count, count), new Span<double>(v, i * count, count),
+                            errors, prevActivations[i], learningRate, adamCorrection1, adamCorrection2);
+                    }
+
+                    break;
+                }
+                default:
+                    for (var k = 0; k < activeCount; ++k)
+                    {
+                        var i = active[k];
+                        UpdateWeights(new Span<double>(weights, i * count, count), errors, prevActivations[i], learningRate);
+                    }
+
+                    break;
             }
 
             Array.Clear(errors);
@@ -369,6 +432,104 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
         for (; j < weights.Length; ++j)
         {
             Unsafe.Add(ref w, j) += activation * Unsafe.Add(ref e, j) * learningRate;
+        }
+    }
+
+    // g = activation * errors[j]; velocities[j] = MomentumBeta * velocities[j] + g; weights[j] += learningRate * velocities[j]
+    private static void UpdateWeightsMomentum(Span<double> weights, Span<double> velocities, double[] errors, double activation, double learningRate)
+    {
+        var j = 0;
+        ref var w = ref MemoryMarshal.GetReference(weights);
+        ref var u = ref MemoryMarshal.GetReference(velocities);
+        ref var e = ref MemoryMarshal.GetArrayDataReference(errors);
+
+        if (Vector.IsHardwareAccelerated && weights.Length >= Vector<double>.Count)
+        {
+            Vector<double> vActivation = new(activation);
+            Vector<double> vLearningRate = new(learningRate);
+            Vector<double> vBeta = new(Optimizer.MomentumBeta);
+            var last = weights.Length - Vector<double>.Count;
+
+            for (; j <= last; j += Vector<double>.Count)
+            {
+                var vu = vBeta * Vector.LoadUnsafe(ref u, (nuint)j) + vActivation * Vector.LoadUnsafe(ref e, (nuint)j);
+                vu.StoreUnsafe(ref u, (nuint)j);
+                (Vector.LoadUnsafe(ref w, (nuint)j) + vLearningRate * vu).StoreUnsafe(ref w, (nuint)j);
+            }
+        }
+
+        for (; j < weights.Length; ++j)
+        {
+            ref var vj = ref Unsafe.Add(ref u, j);
+            vj = Optimizer.MomentumBeta * vj + activation * Unsafe.Add(ref e, j);
+            Unsafe.Add(ref w, j) += learningRate * vj;
+        }
+    }
+
+    // g = activation * errors[j]; m = b1 * m + (1 - b1) * g; v = b2 * v + (1 - b2) * g^2;
+    // weights[j] += learningRate * (m * correction1) / (sqrt(v * correction2) + epsilon)
+    private static void UpdateWeightsAdam(Span<double> weights, Span<double> m, Span<double> v, double[] errors, double activation,
+        double learningRate, double correction1, double correction2)
+    {
+        const double b1 = Optimizer.AdamBeta1;
+        const double b2 = Optimizer.AdamBeta2;
+
+        var j = 0;
+        ref var w = ref MemoryMarshal.GetReference(weights);
+        ref var rm = ref MemoryMarshal.GetReference(m);
+        ref var rv = ref MemoryMarshal.GetReference(v);
+        ref var e = ref MemoryMarshal.GetArrayDataReference(errors);
+
+        if (Vector.IsHardwareAccelerated && weights.Length >= Vector<double>.Count)
+        {
+            Vector<double> vActivation = new(activation);
+            Vector<double> vStep = new(learningRate * correction1);
+            Vector<double> vCorrection2 = new(correction2);
+            Vector<double> vEpsilon = new(Optimizer.AdamEpsilon);
+            Vector<double> vB1 = new(b1), vB1c = new(1 - b1), vB2 = new(b2), vB2c = new(1 - b2);
+            var last = weights.Length - Vector<double>.Count;
+
+            for (; j <= last; j += Vector<double>.Count)
+            {
+                var g = vActivation * Vector.LoadUnsafe(ref e, (nuint)j);
+                var vm = vB1 * Vector.LoadUnsafe(ref rm, (nuint)j) + vB1c * g;
+                var vv = vB2 * Vector.LoadUnsafe(ref rv, (nuint)j) + vB2c * g * g;
+                vm.StoreUnsafe(ref rm, (nuint)j);
+                vv.StoreUnsafe(ref rv, (nuint)j);
+                (Vector.LoadUnsafe(ref w, (nuint)j) + vStep * vm / (Vector.SquareRoot(vv * vCorrection2) + vEpsilon)).StoreUnsafe(ref w, (nuint)j);
+            }
+        }
+
+        var step = learningRate * correction1;
+        for (; j < weights.Length; ++j)
+        {
+            var g = activation * Unsafe.Add(ref e, j);
+            ref var mj = ref Unsafe.Add(ref rm, j);
+            ref var vj = ref Unsafe.Add(ref rv, j);
+            mj = b1 * mj + (1 - b1) * g;
+            vj = b2 * vj + (1 - b2) * g * g;
+            Unsafe.Add(ref w, j) += step * mj / (Math.Sqrt(vj * correction2) + Optimizer.AdamEpsilon);
+        }
+    }
+
+    // activations = softmax(sums), with the max subtracted for the numeric stability.
+    private static void Softmax(double[] sums, double[] activations)
+    {
+        var max = double.NegativeInfinity;
+        for (var j = 0; j < sums.Length; ++j)
+        {
+            max = Math.Max(max, sums[j]);
+        }
+
+        double total = 0;
+        for (var j = 0; j < sums.Length; ++j)
+        {
+            total += activations[j] = Math.Exp(sums[j] - max);
+        }
+
+        for (var j = 0; j < sums.Length; ++j)
+        {
+            activations[j] /= total;
         }
     }
 

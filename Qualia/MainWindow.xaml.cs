@@ -823,6 +823,13 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                             ++statistics.CorrectRoundsTotal;
                             ++statistics.CorrectRounds;
 
+                            // First 100%: the first round that ends a run of SkipRoundsToDrawStatistics correct rounds in a row.
+                            if (++statistics.CorrectRoundsInRow == settings.SkipRoundsToDrawStatistics && statistics.First100PercentOnTick == 0)
+                            {
+                                statistics.First100PercentOnTick = _startTime.Elapsed.Ticks;
+                                statistics.First100PercentOnRound = rounds + round + 1;
+                            }
+
                             statistics.LastGoodInput = network.OutputClasses[inputId];
                             statistics.LastGoodOutput = network.OutputClasses[outputId];
                             statistics.LastGoodOutputActivation = output.Activation;
@@ -830,6 +837,8 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                         }
                         else
                         {
+                            statistics.CorrectRoundsInRow = 0;
+
                             statistics.LastBadInput = network.OutputClasses[inputId];
                             statistics.LastBadOutput = network.OutputClasses[outputId];
                             statistics.LastBadOutputActivation = output.Activation;
@@ -922,12 +931,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
 
                         if (statistics.CorrectRounds == currentLoopLimit)
                         {
-                            if (statistics.First100PercentOnTick == 0)
-                            {
-                                statistics.First100PercentOnTick = statistics.TotalTicksElapsed;
-                                statistics.First100PercentOnRound = statistics.Rounds;
-                            }
-
                             if (statistics.Last100PercentOnTick == 0)
                             {
                                 statistics.Last100PercentOnTick = statistics.TotalTicksElapsed;

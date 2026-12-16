@@ -95,7 +95,7 @@ public sealed partial class StatisticsPresenter : BaseUserControl
 
         _stat["First 100%, time (round)"] =
             statistics.First100PercentOnTick > 0
-                ? TimeSpan.FromTicks(statistics.First100PercentOnTick).ToString(Culture.TimeFormat, Culture.Current)
+                ? TimeSpan.FromTicks(statistics.First100PercentOnTick).ToString(Culture.TimeFormatWithMilliseconds, Culture.Current)
                   + " ("
                   + Converter.RoundsToString(statistics.First100PercentOnRound)
                   + ")"

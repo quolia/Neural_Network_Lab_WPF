@@ -55,6 +55,7 @@ public static class Culture
     }
 
     public static string TimeFormat => @"hh\:mm\:ss";
+    public static string TimeFormatWithMilliseconds => @"hh\:mm\:ss\.fff";
 }
 
 public sealed class InvalidValueException : Exception
