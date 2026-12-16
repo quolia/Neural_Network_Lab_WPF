@@ -7,11 +7,20 @@ namespace Qualia.Tools;
 
 public static class Rand
 {
-    public static readonly Random RandomFlat = new((int)(DateTime.UtcNow.Ticks % int.MaxValue));
+    // System.Random is not thread-safe. The training thread and the UI thread both use it, and a call from
+    // both threads at once can break its state: then it returns 0 for ever, and a loop that waits for
+    // another value (DotsCount with "Prevent task solution values repetition") never ends.
+    // So each thread gets its own generator.
+    [ThreadStatic]
+    private static Random t_randomFlat;
+
+    public static Random RandomFlat => t_randomFlat ??= new Random();
 
     public sealed class Gauss
     {
+        [ThreadStatic]
         private static bool _hasDeviate;
+        [ThreadStatic]
         private static double _storedDeviate;
 
         /// <summary>
