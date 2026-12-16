@@ -177,6 +177,9 @@ public sealed class NetworksManager
 
         NetworksControls.ForEach(n => n.SaveConfig());
 
+        // Do not keep the entries of removed networks, layers and neurons in the file.
+        Config.RemoveEntriesOfUnusedIds(NetworksControls.SelectMany(n => n.GetConfigIds()).ToHashSet());
+
         Config.FlushToDrive();
     }
 

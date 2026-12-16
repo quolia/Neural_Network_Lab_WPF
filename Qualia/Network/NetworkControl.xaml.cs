@@ -201,6 +201,24 @@ public sealed partial class NetworkControl : BaseUserControl
         this.GetConfig().Remove(Constants.Param.Layers);
     }
 
+    /// <summary>
+    /// Ids of the network, its layers and their neurons: the ids that its config entries use.
+    /// </summary>
+    public IEnumerable<long> GetConfigIds()
+    {
+        yield return VisualId;
+
+        foreach (var layer in GetLayersControls())
+        {
+            yield return layer.VisualId;
+
+            foreach (var neuron in layer.Neurons)
+            {
+                yield return neuron.VisualId;
+            }
+        }
+    }
+
     private List<LayerBaseControl> GetLayersControls()
     {
         List<LayerBaseControl> layers = new(CtlTabsLayers.Items.Count);

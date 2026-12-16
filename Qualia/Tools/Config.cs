@@ -271,6 +271,35 @@ public sealed class Config
         }
     }
 
+    /// <summary>
+    /// Removes the entries "id.Param" of the file whose id is not in usedIds.
+    /// Removed or not applied objects (networks, layers, neurons) can leave such entries.
+    /// </summary>
+    public void RemoveEntriesOfUnusedIds(ISet<long> usedIds)
+    {
+        static bool IsUnused(string key, ISet<long> usedIds)
+        {
+            var dot = key.IndexOf('.');
+            return dot > 0
+                   && key.Take(dot).All(char.IsDigit)
+                   && long.TryParse(key.AsSpan(0, dot), out var id)
+                   && !usedIds.Contains(id);
+        }
+
+        foreach (var cache in new[] { s_cacheSave, s_cacheLoad })
+        {
+            if (!cache.TryGetValue(_fileName, out var values))
+            {
+                continue;
+            }
+
+            foreach (var key in values.Keys.Where(key => IsUnused(key, usedIds)).ToList())
+            {
+                values.Remove(key);
+            }
+        }
+    }
+
     public void FlushToDrive()
     {
         if (!s_cacheSave.ContainsKey(_fileName))
