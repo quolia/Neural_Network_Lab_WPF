@@ -150,7 +150,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var magicNumber = BitConverter.ToInt32(buffer, 0);
@@ -166,7 +166,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var numberOfImages = BitConverter.ToInt32(buffer, 0);
@@ -178,7 +178,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var numberOfRows = BitConverter.ToInt32(buffer, 0);
@@ -194,7 +194,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var numberOfColumns = BitConverter.ToInt32(buffer, 0);
@@ -234,7 +234,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var magicNumber = BitConverter.ToInt32(buffer, 0);
@@ -250,7 +250,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
         if (BitConverter.IsLittleEndian)
         {
-            buffer = buffer.Reverse().ToArray();
+            buffer = Enumerable.Reverse(buffer).ToArray();
         }
 
         var numberOfImages = BitConverter.ToInt32(buffer, 0);
