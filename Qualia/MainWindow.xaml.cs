@@ -1576,11 +1576,8 @@ public sealed partial class Main : WindowResizeControl, IDisposable
 
     private void MenuVersion_OnClick(object sender, RoutedEventArgs e)
     {
-        (var version, var date) = VersionHelper.GetVersion();
-        MessageBox.Show($"Version: {version}\n\nBuilt on: {date}\n\n",
-            "Info",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        VersionWindow window = new() { Owner = this };
+        window.ShowDialog();
     }
 
     private void Notes_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)

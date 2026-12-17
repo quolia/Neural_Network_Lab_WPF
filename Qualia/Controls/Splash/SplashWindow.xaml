@@ -2,68 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:splash="clr-namespace:Qualia.Controls.Splash"
-        Title="Qualia" Width="760" Height="460"
+        Title="Qualia" SizeToContent="WidthAndHeight"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
-        WindowStartupLocation="CenterScreen" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
-        FontFamily="Segoe UI" UseLayoutRounding="True">
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False" ShowActivated="False" Topmost="True">
 
-    <!-- The margin is the place for the shadow. -->
-    <Grid Margin="20">
-        <Border CornerRadius="16" Background="#F7F9FF">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="3" Direction="270" Color="#2A3560" Opacity="0.4" />
-            </Border.Effect>
-        </Border>
-
-        <Border CornerRadius="16" BorderThickness="1">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Offset="0" Color="#8099BBF5" />
-                    <GradientStop Offset="0.5" Color="#80CDD3E6" />
-                    <GradientStop Offset="1" Color="#80F5AAB8" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Offset="0" Color="#E6F0FF" />
-                    <GradientStop Offset="0.55" Color="#FBFCFF" />
-                    <GradientStop Offset="1" Color="#FFE9EE" />
-                </LinearGradientBrush>
-            </Border.Background>
-
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <splash:SplashNetwork Margin="44,30,44,6" />
-
-                <Grid Grid.Row="1" Margin="40,0,40,26">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel>
-                        <TextBlock Text="Qualia" FontFamily="Segoe UI Light" FontSize="60" LineHeight="66" LineStackingStrategy="BlockLineHeight" Margin="-3,0,0,0">
-                            <TextBlock.Foreground>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                    <GradientStop Offset="0" Color="#2F6FE4" />
-                                    <GradientStop Offset="0.5" Color="#7A5CC8" />
-                                    <GradientStop Offset="1" Color="#E8395A" />
-                                </LinearGradientBrush>
-                            </TextBlock.Foreground>
-                        </TextBlock>
-                        <TextBlock Text="Neural Network Lab" FontSize="16" Foreground="#4A5574" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
-                        <TextBlock Name="CtlState" Text="Loading…" FontSize="13" Foreground="#4A5574" HorizontalAlignment="Right" />
-                        <TextBlock Name="CtlVersion" FontSize="13" Foreground="#667090" HorizontalAlignment="Right" Margin="0,3,0,0" />
-                    </StackPanel>
-                </Grid>
-            </Grid>
-        </Border>
-    </Grid>
+    <splash:SplashPanel x:Name="CtlPanel" MainText="Loading…" />
 </Window>

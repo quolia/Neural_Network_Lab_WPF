@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace Qualia.Controls.Splash;
 
-// The animated network of the splash window: signals run from the input layer to the output one and light up the neurons.
+// The animated network of the splash and version windows: signals run from the input layer to the output one and light up the neurons.
 // The colors are the same as in the network presenter: red for the positive weights, blue for the negative ones.
 public sealed class SplashNetwork : FrameworkElement
 {
@@ -73,15 +73,17 @@ public sealed class SplashNetwork : FrameworkElement
         }
         _links = links.ToArray();
 
-        Loaded += (_, _) =>
+        // The event is static: without the unsubscription it would draw the network of a closed window forever.
+        IsVisibleChanged += (_, _) =>
         {
-            if (SystemParameters.ClientAreaAnimation)
+            CompositionTarget.Rendering -= OnRendering;
+
+            if (IsVisible && SystemParameters.ClientAreaAnimation)
             {
-                _time.Start();
+                _time.Restart();
                 CompositionTarget.Rendering += OnRendering;
             }
         };
-        Unloaded += (_, _) => CompositionTarget.Rendering -= OnRendering;
     }
 
     private void OnRendering(object sender, EventArgs e) => InvalidateVisual();

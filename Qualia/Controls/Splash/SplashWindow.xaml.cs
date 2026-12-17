@@ -75,7 +75,7 @@ public partial class SplashWindow : Window
         InitializeComponent();
 
         var version = typeof(SplashWindow).Assembly.GetName().Version;
-        CtlVersion.Text = $"Version {version.Major}.{version.Minor}.{version.Build}";
+        CtlPanel.SecondText = $"Version {version.Major}.{version.Minor}.{version.Build}";
 
         if (SystemParameters.ClientAreaAnimation)
         {
@@ -112,7 +112,7 @@ public partial class SplashWindow : Window
         if (!_isLoadedShown)
         {
             _isLoadedShown = true;
-            CtlState.Text = "Ready";
+            CtlPanel.MainText = "Ready";
 
             // The main window can be topmost too, and it was activated later than this one.
             Topmost = false;

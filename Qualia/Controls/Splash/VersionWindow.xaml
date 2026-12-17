@@ -1,0 +1,42 @@
+﻿<Window x:Class="Qualia.Controls.Splash.VersionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:splash="clr-namespace:Qualia.Controls.Splash"
+        Title="Version" SizeToContent="WidthAndHeight"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        MouseLeftButtonDown="Window_OnMouseLeftButtonDown">
+
+    <Window.Resources>
+        <Style x:Key="CloseButtonStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Name="Circle" CornerRadius="15" Background="Transparent">
+                            <Path Name="Cross" Data="M0,0 L10,10 M10,0 L0,10" Stroke="#667090" StrokeThickness="1.5"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Circle" Property="Background" Value="#22E8395A" />
+                                <Setter TargetName="Cross" Property="Stroke" Value="#E8395A" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Circle" Property="Background" Value="#44E8395A" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <splash:SplashPanel x:Name="CtlPanel" />
+
+        <!-- Esc and Enter press the button too. -->
+        <Button Name="CtlClose" Style="{StaticResource CloseButtonStyle}" Width="30" Height="30" Margin="0,32,32,0"
+                HorizontalAlignment="Right" VerticalAlignment="Top" IsCancel="True" IsDefault="True"
+                AutomationProperties.Name="Close" ToolTip="Close" Click="Close_OnClick" />
+    </Grid>
+</Window>
