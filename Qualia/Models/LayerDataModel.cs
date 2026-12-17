@@ -1,4 +1,5 @@
-﻿using Qualia.Tools;
+﻿using System.Numerics;
+using Qualia.Tools;
 
 namespace Qualia.Models;
 
@@ -15,9 +16,12 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     public readonly double[] Errors;
 
     // Weights from the neurons of this layer to the neurons of the next layer.
-    // Row-major: the weight from neuron i to next layer neuron j is Weights[i * WeightsPerNeuron + j].
+    // Row-major: the weight from neuron i to next layer neuron j is Weights[i * WeightsStride + j].
+    // A row is padded to a whole number of vectors, so the loops over it have no scalar tail.
+    // The padding is not a part of the network, its values are never used.
     public readonly double[] Weights;
     public readonly int WeightsPerNeuron;
+    public readonly int WeightsStride;
 
     // The optimizer state of every weight, laid out as Weights, created on the first use:
     // Momentum keeps the velocities in Moments1, Adam keeps the first and the second moments.
@@ -28,6 +32,13 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     // the indexes of the active neurons and their activation function derivatives.
     public readonly int[] ActiveNeurons;
     public readonly double[] Derivatives;
+
+    // The state of ActiveNeurons after FeedForward: their count, and if they are all the neurons with a non-zero activation.
+    public int ActiveNeuronsCount;
+    public bool IsActiveNeuronsAllNonZero;
+
+    // The errors of the next layer, padded as a row of Weights.
+    public readonly double[] NextErrors;
 
     public bool IsOutputLayer => Next == null;
     public bool IsInputLayer => Previous == null;
@@ -43,7 +54,9 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
         Derivatives = new double[neuronsCount];
 
         WeightsPerNeuron = weightsCountPerNeuron;
-        Weights = new double[neuronsCount * weightsCountPerNeuron];
+        WeightsStride = (weightsCountPerNeuron + Vector<double>.Count - 1) / Vector<double>.Count * Vector<double>.Count;
+        Weights = new double[neuronsCount * WeightsStride];
+        NextErrors = new double[WeightsStride];
 
         var neurons = new NeuronDataModel[neuronsCount];
         for (var i = 0; i < neuronsCount; ++i)

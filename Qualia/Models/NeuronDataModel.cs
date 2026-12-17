@@ -36,7 +36,7 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
         _errors = layer.Errors;
 
         var weightsCount = layer.WeightsPerNeuron;
-        var weightsOffset = id * weightsCount;
+        var weightsOffset = id * layer.WeightsStride;
 
         var weights = new WeightDataModel[weightsCount];
         for (var i = 0; i < weightsCount; ++i)

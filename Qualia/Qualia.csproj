@@ -1,6 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The training loop must be fully optimized from the start. With the defaults it runs several times slower for the first seconds. -->
+    <TieredPGO>false</TieredPGO>
+    <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
     <LangVersion>preview</LangVersion>
     <OutputType>WinExe</OutputType>
     <Deterministic>true</Deterministic>
