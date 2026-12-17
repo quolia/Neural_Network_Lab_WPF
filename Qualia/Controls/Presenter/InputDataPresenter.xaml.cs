@@ -271,27 +271,21 @@ public sealed partial class InputDataPresenter : BaseUserControl
         Rearrange(TaskFunction.VisualControl.GetInputCount());
     }
 
-    public void SetInputStat(NetworkDataModel network)
+    public void SetInputStat(double[] activations)
     {
-        if (_stat == null)
+        if (activations == null)
+        {
+            throw new ArgumentNullException(nameof(activations));
+        }
+
+        if (_stat == null || _stat.Length != activations.Length)
         {
             return;
         }
 
-        if (network == null)
+        for (var i = 0; i < activations.Length; ++i)
         {
-            throw new ArgumentNullException(nameof(network));
-        }
-
-        var index = 0;
-        var neuron = network.Layers.First.Neurons.First;
-
-        while (neuron != null)
-        {
-            _stat[index] += neuron.Activation > _threshold ? neuron.Activation : 0; //?
-            ++index;
-
-            neuron = neuron.Next;
+            _stat[i] += activations[i] > _threshold ? activations[i] : 0; //?
         }
     }
 

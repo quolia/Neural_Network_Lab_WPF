@@ -776,6 +776,11 @@ public sealed partial class Main : WindowResizeControl, IDisposable
             
             swCurrentPureRoundsPerSecond.Restart();
 
+            var isNetworksRenderNeeded = false;
+            NetworkDataModel networkToRender = null;
+            NetworkDataModel networkCopyToRender = null;
+            double[] inputStatToRender = null;
+
             lock (Locker.ApplyChanges)
             {
                 if (settings != CtlSettings.Settings)
@@ -954,6 +959,29 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                         network = network.Next;
                     }
                 }
+
+                if (loopLimits[LoopsLimit.NETWORK].IsLimitReached)
+                {
+                    isNetworksRenderNeeded = !isNetworksRendering;
+                    if (!isNetworksRenderNeeded)
+                    {
+                        ++RendererStatistics.Instance.NetworkFramesLost;
+                    }
+                    ++RendererStatistics.Instance.NetworkFrames;
+                    loopLimits[LoopsLimit.NETWORK].Reset();
+                }
+
+                if (isNetworksRenderNeeded)
+                {
+                    // The snapshot is taken here, between the rounds: the UI thread would copy the input
+                    // while this thread is already writing the next one, and get a mix of several inputs.
+                    // The copy is not changed until the UI thread resets isNetworksRendering.
+                    networkToRender = _networksManager.SelectedNetworkModel;
+                    networkCopyToRender = networkToRender?.GetCopyToDraw();
+                    inputStatToRender = (double[])_networksManager.NetworkModels.First.Layers.First.Activations.Clone();
+
+                    isNetworksRenderNeeded = networkCopyToRender != null;
+                }
             }
 
             var isErrorMatrixRenderNeeded = false;
@@ -966,18 +994,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                 }
                 ++RendererStatistics.Instance.ErrorMatrixFrames;
                 loopLimits[LoopsLimit.ERROR_MATRIX].Reset();
-            }
-
-            var isNetworksRenderNeeded = false;
-            if (loopLimits[LoopsLimit.NETWORK].IsLimitReached)
-            {
-                isNetworksRenderNeeded = !isNetworksRendering;
-                if (!isNetworksRenderNeeded)
-                {
-                    ++RendererStatistics.Instance.NetworkFramesLost;
-                }
-                ++RendererStatistics.Instance.NetworkFrames;
-                loopLimits[LoopsLimit.NETWORK].Reset();
             }
 
             var isStatisticsRenderNeeded = false;
@@ -1052,15 +1068,18 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                         return;
                     }
 
+                    if (networkToRender != _networksManager.SelectedNetworkModel)
+                    {
+                        // The network was changed or another one was selected after the snapshot.
+                        isNetworksRendering = false;
+                        return;
+                    }
+
                     swRenderTime.Restart();
 
-                    var network = _networksManager.SelectedNetworkModel;
-                    var firstNetwork = _networksManager.NetworkModels.First;
-                    var networkModelToRender = network.GetCopyToDraw();
+                    CtlInputDataPresenter.SetInputStat(inputStatToRender);
 
-                    CtlInputDataPresenter.SetInputStat(firstNetwork);
-
-                    DrawNetworkAndInputData(networkModelToRender,
+                    DrawNetworkAndInputData(networkCopyToRender,
                         CtlUseWeightsColors.Value,
                         CtlOnlyChangedWeights.Value,
                         CtlHighlightChangedWeights.Value,
