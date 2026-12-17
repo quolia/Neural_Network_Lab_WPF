@@ -982,7 +982,7 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
         private static readonly MNISTControl s_control = new();
 
         // Input neuron activations by the pixel brightness. All the input neurons have the same activation function.
-        private static readonly double[] s_activations = new double[256];
+        private static readonly float[] s_activations = new float[256];
         private static bool s_isOnlyPixelsActive;
         private static double s_inputInitial1 = double.NaN;
         private static ActivationFunction s_activationFunction;
@@ -1132,7 +1132,7 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
             for (var i = 0; i < s_activations.Length; ++i)
             {
-                s_activations[i] = s_activationFunction.Do(inputInitial1 * i / 255, s_activationFunctionParam);
+                s_activations[i] = (float)s_activationFunction.Do(inputInitial1 * i / 255, s_activationFunctionParam);
             }
 
             s_isOnlyPixelsActive = s_activations[0] == 0 && Array.TrueForAll(s_activations[1..], activation => activation > 0);

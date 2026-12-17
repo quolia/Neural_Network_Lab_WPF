@@ -271,7 +271,7 @@ public sealed partial class InputDataPresenter : BaseUserControl
         Rearrange(TaskFunction.VisualControl.GetInputCount());
     }
 
-    public void SetInputStat(double[] activations)
+    public void SetInputStat(float[] activations)
     {
         if (activations == null)
         {

@@ -71,7 +71,7 @@ public unsafe class CostFunction : BaseFunction<CostFunction>
             {
                 if (neuronModel.Target != 0)
                 {
-                    sum -= neuronModel.Target * Math.Log(Math.Max(neuronModel.Activation, double.Epsilon));
+                    sum -= neuronModel.Target * Math.Log(Math.Max(neuronModel.Activation, float.Epsilon));
                 }
 
                 neuronModel = neuronModel.Next;

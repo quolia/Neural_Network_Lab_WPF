@@ -10,28 +10,30 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
 
     public readonly ListX<NeuronDataModel> Neurons;
 
+    // The calculations use float: it is enough for the training, and a vector holds twice more values than with double.
+
     // Neurons state, indexed by neuron id.
-    public readonly double[] X;
-    public readonly double[] Activations;
-    public readonly double[] Errors;
+    public readonly float[] X;
+    public readonly float[] Activations;
+    public readonly float[] Errors;
 
     // Weights from the neurons of this layer to the neurons of the next layer.
     // Row-major: the weight from neuron i to next layer neuron j is Weights[i * WeightsStride + j].
     // A row is padded to a whole number of vectors, so the loops over it have no scalar tail.
     // The padding is not a part of the network, its values are never used.
-    public readonly double[] Weights;
+    public readonly float[] Weights;
     public readonly int WeightsPerNeuron;
     public readonly int WeightsStride;
 
     // The optimizer state of every weight, laid out as Weights, created on the first use:
     // Momentum keeps the velocities in Moments1, Adam keeps the first and the second moments.
-    public double[] Moments1;
-    public double[] Moments2;
+    public float[] Moments1;
+    public float[] Moments2;
 
     // Scratch buffers for FeedForward and BackPropagation:
     // the indexes of the active neurons, and the activation function derivatives of the neurons.
     public readonly int[] ActiveNeurons;
-    public readonly double[] Derivatives;
+    public readonly float[] Derivatives;
 
     // The state of ActiveNeurons after FeedForward: their count, and if they are all the neurons with a non-zero activation.
     public int ActiveNeuronsCount;
@@ -42,8 +44,8 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     public bool IsActiveNeuronsReady;
 
     // The sums and the errors of the next layer, padded as a row of Weights.
-    public readonly double[] NextSums;
-    public readonly double[] NextErrors;
+    public readonly float[] NextSums;
+    public readonly float[] NextErrors;
 
     public bool IsOutputLayer => Next == null;
     public bool IsInputLayer => Previous == null;
@@ -52,17 +54,17 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     {
         Id = id;
 
-        X = new double[neuronsCount];
-        Activations = new double[neuronsCount];
-        Errors = new double[neuronsCount];
+        X = new float[neuronsCount];
+        Activations = new float[neuronsCount];
+        Errors = new float[neuronsCount];
         ActiveNeurons = new int[neuronsCount];
-        Derivatives = new double[neuronsCount];
+        Derivatives = new float[neuronsCount];
 
         WeightsPerNeuron = weightsCountPerNeuron;
-        WeightsStride = (weightsCountPerNeuron + Vector<double>.Count - 1) / Vector<double>.Count * Vector<double>.Count;
-        Weights = new double[neuronsCount * WeightsStride];
-        NextSums = new double[WeightsStride];
-        NextErrors = new double[WeightsStride];
+        WeightsStride = (weightsCountPerNeuron + Vector<float>.Count - 1) / Vector<float>.Count * Vector<float>.Count;
+        Weights = new float[neuronsCount * WeightsStride];
+        NextSums = new float[WeightsStride];
+        NextErrors = new float[WeightsStride];
 
         var neurons = new NeuronDataModel[neuronsCount];
         for (var i = 0; i < neuronsCount; ++i)

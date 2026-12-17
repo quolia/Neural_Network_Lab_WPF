@@ -11,13 +11,13 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
     public readonly delegate*<double, double, double, double> Derivative; // x, f, a, f'
 
     // The same functions for a whole layer at once, or null. The activation function parameter is not used in them.
-    public readonly delegate*<double[], double[], void> DoLayer; // x[], f[]
-    public readonly delegate*<double[], double[], void> LayerDerivative; // f[], f'[]
+    public readonly delegate*<float[], float[], void> DoLayer; // x[], f[]
+    public readonly delegate*<float[], float[], void> LayerDerivative; // f[], f'[]
 
     public ActivationFunction(delegate*<double, double, double> doFunc,
         delegate*<double, double, double, double> derivativeFunc,
-        delegate*<double[], double[], void> doLayerFunc = null,
-        delegate*<double[], double[], void> layerDerivativeFunc = null)
+        delegate*<float[], float[], void> doLayerFunc = null,
+        delegate*<float[], float[], void> layerDerivativeFunc = null)
         : base(nameof(LogisticSigmoid))
     {
         Do = doFunc;
@@ -28,21 +28,21 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
 
     private interface IVectorFunction
     {
-        static abstract Vector<double> Do(Vector<double> value);
+        static abstract Vector<float> Do(Vector<float> value);
     }
 
     // results[i] = f(values[i]). The results can be the same array as the values.
-    private static void ForEach<TFunction>(double[] values, double[] results) where TFunction : IVectorFunction
+    private static void ForEach<TFunction>(float[] values, float[] results) where TFunction : IVectorFunction
     {
-        var size = Vector<double>.Count;
+        var size = Vector<float>.Count;
         var count = values.Length;
 
         if (count < size)
         {
-            Span<double> buffer = stackalloc double[size];
+            Span<float> buffer = stackalloc float[size];
             buffer.Clear();
             values.CopyTo(buffer);
-            TFunction.Do(new Vector<double>(buffer)).CopyTo(buffer);
+            TFunction.Do(new Vector<float>(buffer)).CopyTo(buffer);
             buffer[..count].CopyTo(results);
             return;
         }
@@ -65,12 +65,27 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
     /// <summary>
     /// results[i] = exp(values[i])
     /// </summary>
-    public static void Exp(double[] values, double[] results) => ForEach<ExpFunction>(values, results);
+    public static void Exp(float[] values, float[] results) => ForEach<ExpFunction>(values, results);
+
+    // The result near zero is a difference of two almost equal numbers, so it is calculated with double: float would lose the most of its digits.
+    private static Vector<float> CalculateTanh(Vector<float> x, double scale)
+    {
+        Vector.Widen(x, out var low, out var high);
+        return Vector.Narrow(Do(low, scale), Do(high, scale));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector<double> Do(Vector<double> x, double scale)
+        {
+            // tanh(scale * x). The function is odd. This form does not overflow for a big x.
+            var exp = Vector.Exp(new Vector<double>(-2 * scale) * Vector.Abs(x));
+            return Vector.CopySign((Vector<double>.One - exp) / (Vector<double>.One + exp), x);
+        }
+    }
 
     private readonly struct ExpFunction : IVectorFunction
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector<double> Do(Vector<double> value) => Vector.Exp(value);
+        public static Vector<float> Do(Vector<float> value) => Vector.Exp(value);
     }
 
     public sealed unsafe class LogisticSigmoid // Logistic, sigmoid, or soft step.
@@ -86,20 +101,20 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Derivative(double x, double f, double a) => f * (1 - f);
 
-        private static void DoLayer(double[] x, double[] f) => ForEach<VectorDo>(x, f);
+        private static void DoLayer(float[] x, float[] f) => ForEach<VectorDo>(x, f);
 
-        private static void LayerDerivative(double[] f, double[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
+        private static void LayerDerivative(float[] f, float[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
 
         private readonly struct VectorDo : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> x) => Vector<double>.One / (Vector<double>.One + Vector.Exp(-x));
+            public static Vector<float> Do(Vector<float> x) => Vector<float>.One / (Vector<float>.One + Vector.Exp(-x));
         }
 
         private readonly struct VectorDerivative : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> f) => f * (Vector<double>.One - f);
+            public static Vector<float> Do(Vector<float> f) => f * (Vector<float>.One - f);
         }
     }
 
@@ -120,23 +135,23 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
             return 2 * sigmoid * (1 - sigmoid);
         }
 
-        private static void DoLayer(double[] x, double[] f) => ForEach<VectorDo>(x, f);
+        private static void DoLayer(float[] x, float[] f) => ForEach<VectorDo>(x, f);
 
-        private static void LayerDerivative(double[] f, double[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
+        private static void LayerDerivative(float[] f, float[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
 
         private readonly struct VectorDo : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> x) => new Vector<double>(2) / (Vector<double>.One + Vector.Exp(-x)) - Vector<double>.One;
+            public static Vector<float> Do(Vector<float> x) => CalculateTanh(x, 0.5); // 2 * sigmoid(x) - 1 = tanh(x / 2)
         }
 
         private readonly struct VectorDerivative : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> f)
+            public static Vector<float> Do(Vector<float> f)
             {
                 // f = 2 * sigmoid - 1, so 2 * sigmoid * (1 - sigmoid) = (1 - f * f) / 2
-                return (Vector<double>.One - f * f) * new Vector<double>(0.5);
+                return (Vector<float>.One - f * f) * new Vector<float>(0.5f);
             }
         }
     }
@@ -196,25 +211,20 @@ public unsafe class ActivationFunction : BaseFunction<ActivationFunction>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Derivative(double x, double f, double a) => 1 - f * f;
 
-        private static void DoLayer(double[] x, double[] f) => ForEach<VectorDo>(x, f);
+        private static void DoLayer(float[] x, float[] f) => ForEach<VectorDo>(x, f);
 
-        private static void LayerDerivative(double[] f, double[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
+        private static void LayerDerivative(float[] f, float[] derivatives) => ForEach<VectorDerivative>(f, derivatives);
 
         private readonly struct VectorDo : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> x)
-            {
-                // The function is odd. This form does not overflow for a big x.
-                var exp = Vector.Exp(new Vector<double>(-2) * Vector.Abs(x));
-                return Vector.CopySign((Vector<double>.One - exp) / (Vector<double>.One + exp), x);
-            }
+            public static Vector<float> Do(Vector<float> x) => CalculateTanh(x, 1);
         }
 
         private readonly struct VectorDerivative : IVectorFunction
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static Vector<double> Do(Vector<double> f) => Vector<double>.One - f * f;
+            public static Vector<float> Do(Vector<float> f) => Vector<float>.One - f * f;
         }
     }
 

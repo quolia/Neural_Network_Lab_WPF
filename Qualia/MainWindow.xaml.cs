@@ -1138,7 +1138,7 @@ public sealed partial class Main : WindowResizeControl, IDisposable
             return;
         }
 
-        var inputStatToRender = (double[])_networksManager.NetworkModels.First.Layers.First.Activations.Clone();
+        var inputStatToRender = (float[])_networksManager.NetworkModels.First.Layers.First.Activations.Clone();
 
         _isNetworkRendering = true;
 

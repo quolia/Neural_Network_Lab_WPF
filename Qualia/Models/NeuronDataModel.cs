@@ -11,9 +11,10 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
 
     // The neuron state is stored in the arrays of its layer (see LayerDataModel),
     // so that FeedForward and BackPropagation can work with contiguous memory.
-    private readonly double[] _x;
-    private readonly double[] _activations;
-    private readonly double[] _errors;
+    // It is stored as float, so a value that is set can be rounded.
+    private readonly float[] _x;
+    private readonly float[] _activations;
+    private readonly float[] _errors;
 
     public ActivationFunction ActivationFunction;
     public double ActivationFunctionParam;
@@ -53,7 +54,7 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => _x[Id];
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set => _x[Id] = value;
+        set => _x[Id] = (float)value;
     }
 
     public double Activation
@@ -61,7 +62,7 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => _activations[Id];
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set => _activations[Id] = value;
+        set => _activations[Id] = (float)value;
     }
 
     public double Error
@@ -69,7 +70,7 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => _errors[Id];
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set => _errors[Id] = value;
+        set => _errors[Id] = (float)value;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -80,7 +81,7 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
 }
 
 // The weight value is stored in the weights matrix of its layer (see LayerDataModel).
-public sealed class WeightDataModel(int id, double[] weights, int index) : ListXNode<WeightDataModel>
+public sealed class WeightDataModel(int id, float[] weights, int index) : ListXNode<WeightDataModel>
 {
     public readonly int Id = id;
 
@@ -89,7 +90,7 @@ public sealed class WeightDataModel(int id, double[] weights, int index) : ListX
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => weights[index];
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set => weights[index] = value;
+        set => weights[index] = (float)value;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
