@@ -2,7 +2,7 @@ Networks:638117317601482451
 638117317601482451.RandomizeFunction:Centered
 638117317601482451.Optimizer:SGD
 638117317601482451.CostFunction:CrossEntropy
-638117317601482451.BackPropagationStrategy:Always
+638117317601482451.BackPropagationStrategy:SkipLearned
 638117317601482451.IsNetworkEnabled:1
 638117317601482451.RandomizeFunctionParam:0.5
 638117317601482451.LearningRate:0.03
@@ -125,7 +125,7 @@ Networks:638117317601482451
 639330993029752389.ActivationFunctionParam:1
 639330993030039535.ActivationFunction:LogisticSigmoid
 639330993030039535.ActivationFunctionParam:1
-638117317601482451.SelectedLayerIndex:2
+638117317601482451.SelectedLayerIndex:1
 SelectedNetworkIndex:0
 InputDataPresenter.TaskFunction:MNISTNumbers
 InputDataPresenter.TaskFunction.MNISTNumbers.DistributionFunction:FlatRandom
