@@ -6,14 +6,35 @@ using System.Reflection;
 
 namespace Qualia.Tools.Functions;
 
+// Executes all the solutions of a task on the same data and finds the fastest one:
+// 1. Warm-up. The measurements are dropped: at first the functions are executed as not optimized JIT code.
+// 2. Analysis. A solution is excluded when it is proved to be slower than the best one.
+// 3. If the difference is too small to be proved during the whole analysis, the lowest average time wins.
 public class TaskSolutions(Type taskFunctionType)
 {
+    private const int WARM_UP_ROUNDS = 100_000;
+    private const int ROUNDS_IN_BLOCK = 1_000;
+    private const int MIN_BLOCKS_TO_EXCLUDE = 200;
+    private const int MAX_BLOCKS = 2_000;
+    private const int BLOCKS_BETWEEN_CHECKS = 50;
+
+    // How many standard errors the difference of the average times must exceed. It is high, because the check is repeated many times.
+    private const double SIGNIFICANCE = 5;
+
+    // A round is dropped if a solution took that many times longer than its minimum: the thread was interrupted.
+    private const double INTERRUPTION_RATIO = 50;
+
     public IList<Solution> Solutions => _solutions;
 
     private readonly List<Solution> _solutions = new();
     private readonly Stopwatch _solutionTimer = new();
-    private readonly Stopwatch _commonTimer = new();
     private readonly Type _taskFunctionType = taskFunctionType;
+
+    // Not excluded solutions.
+    private readonly List<Solution> _active = new();
+
+    private long _round;
+    private int _roundsInBlock;
 
     public void Add(string functionName)
     {
@@ -21,49 +42,107 @@ public class TaskSolutions(Type taskFunctionType)
                                                                    | BindingFlags.NonPublic
                                                                    | BindingFlags.Static);
 
-        _solutions.Add(new Solution(methodInfo));
+        Solution solution = new(methodInfo);
+        _solutions.Add(solution);
+        _active.Add(solution);
     }
 
     public void Clear()
     {
         _solutions.Clear();
+        _active.Clear();
+        _round = 0;
+        _roundsInBlock = 0;
     }
 
     public int GetResult(object[] solutionParams)
     {
-        _commonTimer.Restart();
+        var count = _active.Count;
 
-        var rating = 0;
+        // Every solution takes every place in the order, in both directions, to have equal conditions.
+        var first = (int)(_round % count);
+        var step = _round / count % 2 == 0 ? 1 : count - 1;
 
-        var sorted = _solutions.Where(s => !s.IsExcluded)
-            .OrderBy(s => s.AverageTime)
-            .ThenBy(s => s.LastTime)
-            .ThenBy(s => s.MinTime)
-            .ToList();
-
-        for (var i = 0; i < sorted.Count; ++i)
+        for (var i = 0; i < count; ++i)
         {
-            var solution = sorted[i];
+            var solution = _active[(first + i * step) % count];
 
             _solutionTimer.Restart();
             var result = (int)solution.Function.Invoke(null, solutionParams);
             _solutionTimer.Stop();
 
-            solution.AddResult(result, _solutionTimer.Elapsed);
-            solution.Rating += rating;
-            ++rating;
+            solution.SetResult(result, _solutionTimer.Elapsed);
         }
 
-        _commonTimer.Stop();
+        ++_round;
 
-        return sorted.Count > 1 ? GetCommonResult() : sorted[0].Result;
+        var commonResult = count > 1 ? GetCommonResult() : _active[0].Result;
+
+        Analyze();
+
+        return commonResult;
+    }
+
+    private void Analyze()
+    {
+        if (_round == WARM_UP_ROUNDS)
+        {
+            _active.ForEach(s => s.ResetTime());
+            return;
+        }
+
+        foreach (var solution in _active)
+        {
+            if (solution.IsInterrupted(INTERRUPTION_RATIO))
+            {
+                return;
+            }
+        }
+
+        _active.ForEach(s => s.AddTime());
+
+        if (_round < WARM_UP_ROUNDS || _active.Count < 2 || ++_roundsInBlock < ROUNDS_IN_BLOCK)
+        {
+            return;
+        }
+
+        _roundsInBlock = 0;
+        _active.ForEach(s => s.CompleteBlock());
+
+        var blocks = _active[0].Blocks.Count;
+        if (blocks >= MIN_BLOCKS_TO_EXCLUDE && blocks % BLOCKS_BETWEEN_CHECKS == 0)
+        {
+            ExcludeSlow(blocks >= MAX_BLOCKS);
+        }
+    }
+
+    private void ExcludeSlow(bool isLastCheck)
+    {
+        var best = _active.MinBy(s => s.Blocks.Average());
+
+        foreach (var solution in _active)
+        {
+            solution.IsExcluded = solution != best && (isLastCheck || IsSlower(solution, best));
+        }
+
+        _active.RemoveAll(s => s.IsExcluded);
+    }
+
+    // The paired test: the solutions are compared on the same rounds.
+    private static bool IsSlower(Solution solution, Solution best)
+    {
+        var differences = solution.Blocks.Zip(best.Blocks, (a, b) => a - b).ToList();
+        var average = differences.Average();
+        var variance = differences.Sum(d => (d - average) * (d - average)) / (differences.Count - 1);
+
+        return average > SIGNIFICANCE * Math.Sqrt(variance / differences.Count);
     }
 
     private int GetCommonResult()
     {
-        var targetOutputs = _solutions.Select(s => s.Result).ToList();
-
-        HashSet<int> output = new(targetOutputs);
+        // Excluded solutions are not executed, they keep the results of some old round.
+        var solutions = _active;
+        var targetOutputs = solutions.Select(s => s.Result).ToList();
 
         if (targetOutputs.All(t => t == targetOutputs[0])) // All the same.
         {
@@ -73,9 +152,9 @@ public class TaskSolutions(Type taskFunctionType)
         var maxCount = 0;
         var commonTargetOutput = -1;
 
-        for (var i = 0; i < _solutions.Count; ++i)
+        for (var i = 0; i < solutions.Count; ++i)
         {
-            var solution = _solutions[i];
+            var solution = solutions[i];
             var targetOutput = solution.Result;
 
             var count = targetOutputs.Count(t => t == targetOutput);
@@ -86,9 +165,9 @@ public class TaskSolutions(Type taskFunctionType)
             }
         }
 
-        for (var i = 0; i < _solutions.Count; ++i)
+        for (var i = 0; i < solutions.Count; ++i)
         {
-            var solution = _solutions[i];
+            var solution = solutions[i];
             var targetOutput = solution.Result;
 
             if (targetOutput != commonTargetOutput)
@@ -120,11 +199,14 @@ public class Solution
     public double LastTime => ExecutionMicroseconds;
     public double AverageTime { get; internal set; }
 
-    public long Rating;
-
     public bool IsExcluded;
 
-    private long _resultsCount;
+    // Average times of the blocks of rounds. The blocks of all not excluded solutions consist of the same rounds.
+    public readonly List<double> Blocks = new();
+
+    private long _timesCount;
+    private double _blockTime;
+    private int _blockTimesCount;
 
     private int _errorsCount;
 
@@ -133,22 +215,31 @@ public class Solution
         Function = method;
     }
 
-    public void AddResult(int result, TimeSpan executionTime)
+    public void SetResult(int result, TimeSpan executionTime)
     {
         Result = result;
-        ExecutionMicroseconds = executionTime.TotalNanoseconds() / (double)1000;
+        ExecutionMicroseconds = executionTime.TotalMicroseconds;
+    }
 
-        if (_resultsCount == 0)
-        {
-            MinTime = AverageTime = ExecutionMicroseconds;
-        }
-        else
-        {
-            MinTime = MathX.Min(MinTime, ExecutionMicroseconds);
-            AverageTime = ((AverageTime * _resultsCount) + ExecutionMicroseconds) / (_resultsCount + 1);
-        }
+    public bool IsInterrupted(double ratio) => _timesCount > 0 && MinTime > 0 && LastTime > MinTime * ratio;
 
-        ++_resultsCount;
+    // Takes the last execution time into account.
+    public void AddTime()
+    {
+        MinTime = _timesCount == 0 ? LastTime : MathX.Min(MinTime, LastTime);
+
+        ++_timesCount;
+        AverageTime += (LastTime - AverageTime) / _timesCount;
+
+        _blockTime += LastTime;
+        ++_blockTimesCount;
+    }
+
+    public void CompleteBlock()
+    {
+        Blocks.Add(_blockTime / _blockTimesCount);
+        _blockTime = 0;
+        _blockTimesCount = 0;
     }
 
     public void AddError(int targetOutput, int commonTargetOutput)
@@ -156,11 +247,13 @@ public class Solution
         ++_errorsCount;
     }
 
-    public void Reset()
+    public void ResetTime()
     {
-        _resultsCount = 0;
+        _timesCount = 0;
         AverageTime = 0;
-        Rating = 0;
+        _blockTime = 0;
+        _blockTimesCount = 0;
+        Blocks.Clear();
     }
 }
 
@@ -174,14 +267,14 @@ public class SolutionData
     public long Rating { get; private set; }
     public bool IsExcluded { get; private set; }
 
-    public SolutionData(Solution solution)
+    public SolutionData(Solution solution, long rating)
     {
         Name = solution.Name;
         MinTime = Converter.DoubleToText(solution.MinTime, solution.MinTime < 10 ? "F3" : "F0");
         LastTime = Converter.DoubleToText(solution.LastTime, solution.LastTime < 10 ? "F3" : "F0");
         AverageTime = Converter.DoubleToText(solution.AverageTime, solution.AverageTime < 10 ? "F3" : "F0");
         ErrorsCount = solution.ErrorsCount;
-        Rating = solution.Rating;
+        Rating = rating;
         IsExcluded = solution.IsExcluded;
     }
 }
@@ -194,27 +287,12 @@ public class SolutionsData
 
     public SolutionsData(IList<Solution> solutions)
     {
-        _solutionsData.Clear();
+        // The rating is the place by the average time, excluded solutions are always after the active ones.
+        var rating = 0;
 
-        var minRating = solutions.Count > 0 ? solutions.Min(s => s.Rating) - 1 : 0;
-
-        var sorted = solutions.OrderBy(s => s.Rating).ToList();
-
-        foreach (var solution in solutions)
+        foreach (var solution in solutions.OrderBy(s => s.IsExcluded).ThenBy(s => s.AverageTime))
         {
-            if (solution.IsExcluded)
-            {
-                continue;
-            }
-
-            solution.Rating -= minRating;
-            _solutionsData.Add(new SolutionData(solution));
-            solution.Reset(); //?
-        }
-
-        if (sorted.Count > 1)
-        {
-            sorted[sorted.Count - 1].IsExcluded = true;
+            _solutionsData.Add(new SolutionData(solution, ++rating));
         }
     }
 }

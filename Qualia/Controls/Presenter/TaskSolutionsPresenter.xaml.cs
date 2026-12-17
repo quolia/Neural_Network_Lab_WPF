@@ -22,7 +22,11 @@ public partial class TaskSolutionsPresenter : BaseUserControl
     {
         var builder = new StringBuilder();
 
-        var solutions = data.Solutions.OrderBy(s => s.Rating)
+        var solutions = data.Solutions.OrderBy(s => s.IsExcluded)
+            .ThenBy(s => s.Rating)
+            .ToList();
+
+        var activeSolutions = solutions.Where(s => !s.IsExcluded)
             .ToList();
 
         builder.AppendLine(string.Format(Culture.Current,
@@ -40,11 +44,11 @@ public partial class TaskSolutionsPresenter : BaseUserControl
             "count"));
         builder.AppendLine();
 
-        foreach (var solution in solutions.Where(solution => !solution.IsExcluded) )
+        foreach (var solution in solutions)
         {
             builder.AppendLine(string.Format(Culture.Current,
                 "{0, -10} {1, 7} {2, 5} {3, 9} {4, 6} {5, 8}",
-                solution.Name,
+                solution.IsExcluded ? solution.Name + " off" : solution.Name,
                 solution.MinTime,
                 solution.LastTime,
                 solution.AverageTime,
@@ -56,10 +60,10 @@ public partial class TaskSolutionsPresenter : BaseUserControl
         builder.AppendLine(string.Format(Culture.Current,
             "{0, -10} {1, 7} {2, 5} {3, 9} {4, 6}",
             "Sum",
-            Converter.DoubleToText(solutions.Sum(s => Converter.TextToDouble(s.MinTime, 0)), "F2"),
-            Converter.DoubleToText(solutions.Sum(s => Converter.TextToDouble(s.LastTime, 0)), "F2"),
-            Converter.DoubleToText(solutions.Sum(s => Converter.TextToDouble(s.AverageTime, 0)), "F3"),
-            Converter.IntToText(solutions.Sum(s => s.ErrorsCount))));
+            Converter.DoubleToText(activeSolutions.Sum(s => Converter.TextToDouble(s.MinTime, 0)), "F2"),
+            Converter.DoubleToText(activeSolutions.Sum(s => Converter.TextToDouble(s.LastTime, 0)), "F2"),
+            Converter.DoubleToText(activeSolutions.Sum(s => Converter.TextToDouble(s.AverageTime, 0)), "F3"),
+            Converter.IntToText(activeSolutions.Sum(s => s.ErrorsCount))));
 
         CtlText.Text = builder.ToString();
         CtlText.Background = Brushes.Lavender;

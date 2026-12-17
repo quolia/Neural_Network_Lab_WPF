@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Windows.Controls;
 using Qualia.Controls.Task;
 using Qualia.Models;
@@ -427,20 +426,6 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
             }
         }
 
-        private static string GetMatrixFromArray(ref byte[] array)
-        {
-            var s = string.Join("", array);
-
-            StringBuilder builder = new();
-
-            for (var y = 0; y < Constants.SquareRootMNIST; ++y)
-            {
-                builder.AppendLine(s.Substring(y * Constants.SquareRootMNIST, Constants.SquareRootMNIST));
-            }
-
-            return builder.ToString();
-        }
-
         private static unsafe int S1(byte[] array, byte[][] array2)
         {
             const int y_limit = Constants.SquareRootMNIST - 2;
@@ -529,11 +514,6 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
                     ++count;
                 }
-            }
-
-            if (count > 3)
-            {
-                var matrix = GetMatrixFromArray(ref array);
             }
 
             return count;
