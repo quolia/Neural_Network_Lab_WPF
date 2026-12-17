@@ -31,6 +31,13 @@ public sealed partial class PlotterPresenter : BaseUserControl
     private readonly Pen _penBlack = Draw.GetPen(in ColorsX.Black);
     private readonly Pen _penLightGray = Draw.GetPen(in ColorsX.LightGray);
 
+    private readonly Brush _labelBackground = Draw.GetCachedBrush(Draw.GetColor(150, in ColorsX.White));
+
+    private readonly FormattedText[] _timeLabels = new FormattedText[10];
+    private readonly FormattedText[] _percentLabels = new FormattedText[10];
+
+    private readonly FormattedText _textPercent;
+    private readonly FormattedText _textCost;
 
     public PlotterPresenter()
         : base(0)
@@ -39,6 +46,9 @@ public sealed partial class PlotterPresenter : BaseUserControl
 
         _penBlack.Freeze();
         _penLightGray.Freeze();
+
+        _textPercent = CreateText("Percent", _fontLabels, 9, Draw.GetCachedBrush(in ColorsX.Tomato));
+        _textCost = CreateText("Cost", _fontLabels, 9, Draw.GetCachedBrush(in ColorsX.Tomato));
 
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
@@ -84,6 +94,9 @@ public sealed partial class PlotterPresenter : BaseUserControl
 
         CtlDataCanvas.Clear();
 
+        // Everything is drawn in one visual: a visual for every point and line is too expensive.
+        using var g = CtlDataCanvas.OpenVisual();
+
         var firstNetwork = network;
 
         while (network != null)
@@ -94,12 +107,14 @@ public sealed partial class PlotterPresenter : BaseUserControl
                 continue;
             }
 
-            RenderData(network.PlotterStatistics.CopyForRender.PercentData,
+            RenderData(g,
+                network.PlotterStatistics.CopyForRender.PercentData,
                 Draw.GetColor(220, network.Color),
                 GetPointPercentData,
                 false);
 
-            RenderData(network.PlotterStatistics.CopyForRender.CostData,
+            RenderData(g,
+                network.PlotterStatistics.CopyForRender.CostData,
                 Draw.GetColor(150, network.Color),
                 GetPointCostData,
                 true);
@@ -114,10 +129,11 @@ public sealed partial class PlotterPresenter : BaseUserControl
 
         if (selectedNetwork != null && selectedNetwork.PlotterStatistics.PercentData.Count > 0)
         {
-            DrawLabel(selectedNetwork.PlotterStatistics.PercentData,
+            DrawLabel(g,
+                selectedNetwork.PlotterStatistics.PercentData,
                 in selectedNetwork.Color);
 
-            RenderPlotterLabels(selectedNetwork.PlotterStatistics.PercentData);
+            RenderPlotterLabels(g, selectedNetwork.PlotterStatistics.PercentData);
         }
     }
 
@@ -167,7 +183,7 @@ public sealed partial class PlotterPresenter : BaseUserControl
             ref Points.Get(ActualWidth, ActualHeight - AXIS_OFFSET));
     }
 
-    private void RenderPlotterLabels(PlotterStatistics.PlotPointsList pointsData)
+    private void RenderPlotterLabels(DrawingContext g, PlotterStatistics.PlotPointsList pointsData)
     {
         var step_x = (ActualWidth - AXIS_OFFSET) / 10;
         var step_y = (ActualHeight - AXIS_OFFSET) / 10;
@@ -181,25 +197,17 @@ public sealed partial class PlotterPresenter : BaseUserControl
 
         for (x = 1; x < 10; ++x)
         {
-            FormattedText text = new(TimeSpan.FromTicks((long)(ticks / 10 * x))
-                    .ToString(Culture.TimeFormat, Culture.Current),
-                Culture.Current,
-                FlowDirection.LeftToRight,
-                _fontLabels,
-                9,
-                Draw.GetBrush(in ColorsX.Gray),
-                RenderSettings.PixelsPerDip);
+            var text = GetLabelText(_timeLabels,
+                (int)x,
+                TimeSpan.FromTicks((long)(ticks / 10 * x)).ToString(Culture.TimeFormat, Culture.Current));
 
-            CtlDataCanvas.DrawRectangle(Draw.GetBrush(Draw.GetColor(150, in ColorsX.White)),
+            var textY = text.Width * 1.5 < step_x || x % 2 == 1 ? y : y - text.Height * 1.2;
+
+            g.DrawRectangle(_labelBackground,
                 null,
-                ref Points.Get(AXIS_OFFSET - text.Width / 2 + step_x * x - 5,
-                    text.Width * 1.5 < step_x || x % 2 == 1 ? y : y - text.Height * 1.2),
-                text.Width + 10,
-                text.Height);
+                new(AXIS_OFFSET - text.Width / 2 + step_x * x - 5, textY, text.Width + 10, text.Height));
 
-            CtlDataCanvas.DrawText(text,
-                ref Points.Get(AXIS_OFFSET - text.Width / 2 + step_x * x,
-                    text.Width * 1.5 < step_x || x % 2 == 1 ? y : y - text.Height * 1.2));
+            g.DrawText(text, new(AXIS_OFFSET - text.Width / 2 + step_x * x, textY));
         }
 
         // Render percent-line.
@@ -211,27 +219,40 @@ public sealed partial class PlotterPresenter : BaseUserControl
                 continue;
             }
 
-            FormattedText text = new(Converter.IntToText((long)y * 10),
-                Culture.Current,
-                FlowDirection.LeftToRight,
-                _fontLabels,
-                9,
-                Draw.GetBrush(in ColorsX.Gray),
-                RenderSettings.PixelsPerDip);
+            var text = GetLabelText(_percentLabels, (int)y, Converter.IntToText((long)y * 10));
 
-            CtlDataCanvas.DrawRectangle(Draw.GetBrush(Draw.GetColor(150, in ColorsX.White)),
-                null,
-                ref Points.Get(ActualWidth / 2 - text.Width / 2 + AXIS_OFFSET / 2,
-                    ActualHeight - AXIS_OFFSET - step_y * y - text.Height / 2),
-                text.Width,
-                text.Height);
+            Point point = new(ActualWidth / 2 - text.Width / 2 + AXIS_OFFSET / 2,
+                ActualHeight - AXIS_OFFSET - step_y * y - text.Height / 2);
 
-            CtlDataCanvas.DrawText(text, ref Points.Get(ActualWidth / 2 - text.Width / 2 + AXIS_OFFSET / 2,
-                ActualHeight - AXIS_OFFSET - step_y * y - text.Height / 2));
+            g.DrawRectangle(_labelBackground, null, new(point.X, point.Y, text.Width, text.Height));
+            g.DrawText(text, point);
         }
     }
 
-    private void RenderData(PlotterStatistics.PlotPointsList pointsData,
+    // FormattedText is expensive to create, so it is kept until the text of the label is changed.
+    private FormattedText GetLabelText(FormattedText[] labels, int index, string text)
+    {
+        if (labels[index]?.Text != text)
+        {
+            labels[index] = CreateText(text, _fontLabels, 9, Draw.GetCachedBrush(in ColorsX.Gray));
+        }
+
+        return labels[index];
+    }
+
+    private static FormattedText CreateText(string text, Typeface font, double size, Brush brush)
+    {
+        return new(text,
+            Culture.Current,
+            FlowDirection.LeftToRight,
+            font,
+            size,
+            brush,
+            RenderSettings.PixelsPerDip);
+    }
+
+    private void RenderData(DrawingContext g,
+        PlotterStatistics.PlotPointsList pointsData,
         in Color color,
         GetPointDelegate getPoint,
         bool isDrawingCost)
@@ -244,74 +265,59 @@ public sealed partial class PlotterPresenter : BaseUserControl
         const double RECT_SIZE = 4;
         const double CIRC_SIZE = 5;
 
-        var pen = Draw.GetPen(in color);
-            
-        var firstPointData = pointsData[0];
+        var pen = Draw.GetCachedPen(in color);
+
         var lastPointData = pointsData.Last();
-        var ticks = lastPointData.TimeTicks - firstPointData.TimeTicks;
-        var prevPointData = firstPointData;
+        var ticks = lastPointData.TimeTicks - pointsData[0].TimeTicks;
+        var prevPoint = getPoint(pointsData, pointsData[0], ticks);
 
         foreach (var pointData in pointsData)
         {
-            ref var point = ref getPoint(pointsData, pointData, ticks);
+            var point = getPoint(pointsData, pointData, ticks);
 
-            ref var fromPoint = ref getPoint(pointsData, prevPointData, ticks);
-            CtlDataCanvas.DrawLine(pen, ref fromPoint, ref point);
+            g.DrawLine(pen, prevPoint, point);
 
             if (isDrawingCost)
             {
-                CtlDataCanvas.DrawRectangle(pen.Brush,
+                g.DrawRectangle(pen.Brush,
                     pen,
-                    ref Rects.Get(point.X - RECT_SIZE / 2, point.Y - RECT_SIZE / 2, RECT_SIZE, RECT_SIZE));
+                    new(point.X - RECT_SIZE / 2, point.Y - RECT_SIZE / 2, RECT_SIZE, RECT_SIZE));
             }
             else
             {
-                CtlDataCanvas.DrawEllipse(pen.Brush,
-                    pen,
-                    ref Points.Get(point.X, point.Y),
-                    CIRC_SIZE / 2,
-                    CIRC_SIZE / 2);
+                g.DrawEllipse(pen.Brush, pen, point, CIRC_SIZE / 2, CIRC_SIZE / 2);
             }
 
-            prevPointData = pointData;
+            prevPoint = point;
         }
 
         // Draw plotter labels "Percent" and "Cost".
-        FormattedText textPercent = new(isDrawingCost ? "Cost" : "Percent", Culture.Current,
-            FlowDirection.LeftToRight,
-            _fontLabels,
-            9,
-            Draw.GetBrush(in ColorsX.Tomato),
-            RenderSettings.PixelsPerDip);
-        
-        ref var lastPoint = ref getPoint(pointsData, lastPointData, ticks);
-        CtlDataCanvas.DrawText(textPercent, ref Points.Get(lastPoint.X - (isDrawingCost ? 25 : 40), lastPoint.Y + 5));
+        g.DrawText(isDrawingCost ? _textCost : _textPercent,
+            new(prevPoint.X - (isDrawingCost ? 25 : 40), prevPoint.Y + 5));
     }
 
-    private void DrawLabel(PlotterStatistics.PlotPointsList pointsData,
+    private void DrawLabel(DrawingContext g,
+        PlotterStatistics.PlotPointsList pointsData,
         in Color color)
     {
-        FormattedText text = new(TimeSpan.FromTicks(pointsData.Last().TimeTicks - pointsData[0].TimeTicks)
-                                     .ToString(Culture.TimeFormat, Culture.Current)
-                                 + " / "
-                                 + Converter.DoubleToText(pointsData.Last().Value, "N6", true)
-                                 + " %",
-            Culture.Current,
-            FlowDirection.LeftToRight,
+        var text = CreateText(TimeSpan.FromTicks(pointsData.Last().TimeTicks - pointsData[0].TimeTicks)
+                                  .ToString(Culture.TimeFormat, Culture.Current)
+                              + " / "
+                              + Converter.DoubleToText(pointsData.Last().Value, "N6", true)
+                              + " %",
             _font,
             10,
-            Draw.GetBrush(in color),
-            RenderSettings.PixelsPerDip);
+            Draw.GetCachedBrush(in color));
 
-        CtlDataCanvas.DrawRectangle(Draw.GetBrush(Draw.GetColor(150, in ColorsX.White)),
+        g.DrawRectangle(_labelBackground,
             null,
-            ref Rects.Get((ActualWidth - AXIS_OFFSET - text.Width) / 2 - 5,
+            new((ActualWidth - AXIS_OFFSET - text.Width) / 2 - 5,
                 ActualHeight - AXIS_OFFSET - 20,
                 text.Width + 10,
                 text.Height));
 
-        CtlDataCanvas.DrawText(text,
-            ref Points.Get((ActualWidth - AXIS_OFFSET - text.Width) / 2,
+        g.DrawText(text,
+            new((ActualWidth - AXIS_OFFSET - text.Width) / 2,
                 ActualHeight - AXIS_OFFSET - 20));
     }
 

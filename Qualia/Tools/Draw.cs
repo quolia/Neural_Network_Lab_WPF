@@ -249,9 +249,19 @@ public static class Draw
 
     public static Pen GetCachedPen(double v, double thickness)
     {
+        return GetCachedPen(GetColor(v), thickness);
+    }
+
+    // The same pen as GetPen(color) gives, but shared and frozen: it must not be modified.
+    public static Pen GetCachedPen(in Color color)
+    {
+        return GetCachedPen(in color, RenderSettings.ScaleThickness(RenderSettings.PixelSize));
+    }
+
+    private static Pen GetCachedPen(in Color color, double thickness)
+    {
         s_cachedPens ??= new();
 
-        var color = GetColor(v);
         if (!s_cachedPens.TryGetValue((color, thickness), out var pen))
         {
             pen = new(GetCachedBrush(in color), thickness);

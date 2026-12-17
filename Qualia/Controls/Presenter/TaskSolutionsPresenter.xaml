@@ -16,12 +16,12 @@
 
         <values:TextControl Text="Task solutions:" />
         
-        <TextBox x:Name="CtlText"
+        <!-- Not a TextBox: it spends tens of milliseconds on every change of the text. -->
+        <TextBlock x:Name="CtlText"
                          Margin="3"
+                         Padding="2,0"
                          Grid.Row="1"
                          Text="No data."
-                         AcceptsReturn="True"
-                         BorderThickness="0"
                          FontFamily="Consolas" />
         
     </Grid>

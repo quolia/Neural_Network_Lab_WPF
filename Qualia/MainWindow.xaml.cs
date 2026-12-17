@@ -36,6 +36,11 @@ public sealed partial class Main : WindowResizeControl, IDisposable
     private volatile bool _isRunning;
     private volatile bool _isPaused;
 
+    // True from the snapshot of the network in the training thread till the end of its drawing in the UI thread.
+    private volatile bool _isNetworkRendering;
+
+    private const int ROUNDS_PER_FRAME_TIME_CHECK = 16;
+
     public Main()
     {
         Thread.CurrentThread.CurrentCulture = Culture.Current;
@@ -757,7 +762,7 @@ public sealed partial class Main : WindowResizeControl, IDisposable
         var currentLoopLimit = 0;
 
         var isErrorMatrixRendering = false;
-        var isNetworksRendering = false;
+        _isNetworkRendering = false;
         var isStatisticsRendering = false;
 
         RendererStatistics.Reset();
@@ -765,6 +770,9 @@ public sealed partial class Main : WindowResizeControl, IDisposable
         Stopwatch swCurrentMiscCodeTime = new();
         Stopwatch swCurrentPureRoundsPerSecond = new();
         Stopwatch swRenderTime = new();
+
+        long networkFrameInterval = 0;
+        long nextNetworkFrameTime = 0;
             
         var currentMiscCodeTimeSpan = TimeSpan.FromTicks(0);
 
@@ -778,11 +786,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
             
             swCurrentPureRoundsPerSecond.Restart();
 
-            var isNetworksRenderNeeded = false;
-            NetworkDataModel networkToRender = null;
-            NetworkDataModel networkCopyToRender = null;
-            double[] inputStatToRender = null;
-
             lock (Locker.ApplyChanges)
             {
                 if (settings != CtlSettings.Settings)
@@ -791,11 +794,13 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                     loopLimits = new LoopsLimit[]
                     {
                         new(settings.SkipRoundsToDrawErrorMatrix),
-                        new(settings.SkipRoundsToDrawNetworks),
                         new(settings.SkipRoundsToDrawStatistics)
                     };
 
                     currentLoopLimit = LoopsLimit.Min(in loopLimits);
+
+                    networkFrameInterval = Stopwatch.Frequency / settings.NetworkFramesPerSecond;
+                    nextNetworkFrameTime = 0;
                 }
 
                 _networksManager.PrepareModelsForLoop();
@@ -865,6 +870,26 @@ public sealed partial class Main : WindowResizeControl, IDisposable
 
                         network = network.Next;
                     }
+
+                    // The network is drawn by time, not by rounds, so the frame rate does not depend on the network speed.
+                    // The time is not checked in every round, because it would take a noticeable part of a short round.
+                    if (round % ROUNDS_PER_FRAME_TIME_CHECK == 0)
+                    {
+                        var time = Stopwatch.GetTimestamp();
+                        if (time >= nextNetworkFrameTime)
+                        {
+                            // Keep the rhythm, but do not try to catch up with the missed frames.
+                            nextNetworkFrameTime = MathX.Max(nextNetworkFrameTime + networkFrameInterval, time + networkFrameInterval / 2);
+
+                            swCurrentPureRoundsPerSecond.Stop();
+                            swCurrentMiscCodeTime.Start();
+
+                            DrawNetworkFrame();
+
+                            swCurrentMiscCodeTime.Stop();
+                            swCurrentPureRoundsPerSecond.Start();
+                        }
+                    }
                 }
 
                 network = _networksManager.NetworkModels.First;
@@ -881,7 +906,7 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                 }
 
                 swCurrentPureRoundsPerSecond.Stop();
-                swCurrentMiscCodeTime.Restart();
+                swCurrentMiscCodeTime.Start();
 
                 rounds += currentLoopLimit;
 
@@ -962,28 +987,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                     }
                 }
 
-                if (loopLimits[LoopsLimit.NETWORK].IsLimitReached)
-                {
-                    isNetworksRenderNeeded = !isNetworksRendering;
-                    if (!isNetworksRenderNeeded)
-                    {
-                        ++RendererStatistics.Instance.NetworkFramesLost;
-                    }
-                    ++RendererStatistics.Instance.NetworkFrames;
-                    loopLimits[LoopsLimit.NETWORK].Reset();
-                }
-
-                if (isNetworksRenderNeeded)
-                {
-                    // The snapshot is taken here, between the rounds: the UI thread would copy the input
-                    // while this thread is already writing the next one, and get a mix of several inputs.
-                    // The copy is not changed until the UI thread resets isNetworksRendering.
-                    networkToRender = _networksManager.SelectedNetworkModel;
-                    networkCopyToRender = networkToRender?.GetCopyToDraw();
-                    inputStatToRender = (double[])_networksManager.NetworkModels.First.Layers.First.Activations.Clone();
-
-                    isNetworksRenderNeeded = networkCopyToRender != null;
-                }
             }
 
             var isErrorMatrixRenderNeeded = false;
@@ -1023,7 +1026,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
             var statisticsAboutRender = RendererStatistics.Instance;
 
             Action doRenderErrorMatrix = null;
-            Action doRenderNetwork = null;
             Action doRenderStatistics = null;
 
             if (isErrorMatrixRenderNeeded)
@@ -1056,46 +1058,6 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                     }
 
                     isErrorMatrixRendering = false;
-                };
-            }
-
-            if (isNetworksRenderNeeded)
-            {
-                isNetworksRendering = true;
-
-                doRenderNetwork = () =>
-                {
-                    if (_cancellationToken.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    if (networkToRender != _networksManager.SelectedNetworkModel)
-                    {
-                        // The network was changed or another one was selected after the snapshot.
-                        isNetworksRendering = false;
-                        return;
-                    }
-
-                    swRenderTime.Restart();
-
-                    CtlInputDataPresenter.SetInputStat(inputStatToRender);
-
-                    DrawNetworkAndInputData(networkCopyToRender,
-                        CtlUseWeightsColors.Value,
-                        CtlOnlyChangedWeights.Value,
-                        CtlHighlightChangedWeights.Value,
-                        CtlShowOnlyUnchangedWeights.Value,
-                        CtlShowActivationLabels.Value);
-
-                    swRenderTime.Stop();
-                    statisticsAboutRender.NetworkRenderTime = swRenderTime.Elapsed.Ticks;
-                    if (statisticsAboutRender.NetworkRenderTime > statisticsAboutRender.NetworkRenderTimeMax)
-                    {
-                        statisticsAboutRender.NetworkRenderTimeMax = statisticsAboutRender.NetworkRenderTime;
-                    }
-
-                    isNetworksRendering = false;
                 };
             }
 
@@ -1137,38 +1099,102 @@ public sealed partial class Main : WindowResizeControl, IDisposable
                 };
             }
 
-            if (doRenderErrorMatrix != null || doRenderNetwork != null || doRenderStatistics != null)
+            if (doRenderErrorMatrix != null || doRenderStatistics != null)
             {
-                Dispatcher.BeginInvoke(DispatcherPriority.SystemIdle, () =>
+                BeginRender(() =>
                 {
-                    if (_cancellationToken.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    var priority = Thread.CurrentThread.Priority;
-                    Thread.CurrentThread.Priority = ThreadPriority.Highest;
-                    Threads.SetThreadPriority(ThreadPriorityLevel.TimeCritical);
-
                     doRenderErrorMatrix?.Invoke();
-                    doRenderNetwork?.Invoke();
                     doRenderStatistics?.Invoke();
-
-                    Thread.CurrentThread.Priority = priority;
-                    Threads.SetThreadPriority(ThreadPriorityLevel.Normal);
                 });
-
-                // Give the processor to another thread if it waits for it.
-                // Thread.Sleep(1) is not used here: it lasts up to the system timer interval (~15 ms).
-                Thread.Yield();
             }
 
-            swCurrentMiscCodeTime.Stop();
             currentMiscCodeTimeSpan = swCurrentMiscCodeTime.Elapsed;
+            swCurrentMiscCodeTime.Reset();
         }
 
         _startTime.Stop();
         _isRunning = false;
+    }
+
+    // Called by the training thread between the rounds, under the ApplyChanges lock.
+    private void DrawNetworkFrame()
+    {
+        var statisticsAboutRender = RendererStatistics.Instance;
+
+        ++statisticsAboutRender.NetworkFrames;
+        if (_isNetworkRendering)
+        {
+            ++statisticsAboutRender.NetworkFramesLost;
+            return;
+        }
+
+        // The snapshot is taken here, between the rounds: the UI thread would copy the input
+        // while this thread is already writing the next one, and get a mix of several inputs.
+        // The copy is not changed until the UI thread resets _isNetworkRendering.
+        var networkToRender = _networksManager.SelectedNetworkModel;
+        var networkCopyToRender = networkToRender?.GetCopyToDraw();
+        if (networkCopyToRender == null)
+        {
+            return;
+        }
+
+        var inputStatToRender = (double[])_networksManager.NetworkModels.First.Layers.First.Activations.Clone();
+
+        _isNetworkRendering = true;
+
+        BeginRender(() =>
+        {
+            if (networkToRender != _networksManager.SelectedNetworkModel)
+            {
+                // The network was changed or another one was selected after the snapshot.
+                _isNetworkRendering = false;
+                return;
+            }
+
+            var startTime = Stopwatch.GetTimestamp();
+
+            CtlInputDataPresenter.SetInputStat(inputStatToRender);
+
+            DrawNetworkAndInputData(networkCopyToRender,
+                CtlUseWeightsColors.Value,
+                CtlOnlyChangedWeights.Value,
+                CtlHighlightChangedWeights.Value,
+                CtlShowOnlyUnchangedWeights.Value,
+                CtlShowActivationLabels.Value);
+
+            statisticsAboutRender.NetworkRenderTime = Stopwatch.GetElapsedTime(startTime).Ticks;
+            if (statisticsAboutRender.NetworkRenderTime > statisticsAboutRender.NetworkRenderTimeMax)
+            {
+                statisticsAboutRender.NetworkRenderTimeMax = statisticsAboutRender.NetworkRenderTime;
+            }
+
+            _isNetworkRendering = false;
+        });
+    }
+
+    // Called by the training thread. The action is executed in the UI thread, if the training is not stopped before it.
+    private void BeginRender(Action render)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.SystemIdle, () =>
+        {
+            if (_cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var priority = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.Highest;
+            Threads.SetThreadPriority(ThreadPriorityLevel.TimeCritical);
+
+            render();
+
+            Thread.CurrentThread.Priority = priority;
+            Threads.SetThreadPriority(ThreadPriorityLevel.Normal);
+        });
+
+        // Give the processor to another thread if it waits for it.
+        // Thread.Sleep(1) is not used here: it lasts up to the system timer interval (~15 ms).
+        Thread.Yield();
     }
 
     private void RunTimer()

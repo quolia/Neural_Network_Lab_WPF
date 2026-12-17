@@ -20,8 +20,8 @@ public sealed partial class SettingsControl : BaseUserControl
                 .Initialize(defaultValue: 10000)
                 .SetUIParam(Notification.ParameterChanged.Settings),
 
-            CtlSkipRoundsToDrawNetworks
-                .Initialize(defaultValue: 10000)
+            CtlNetworkFramesPerSecond
+                .Initialize(defaultValue: 30)
                 .SetUIParam(Notification.ParameterChanged.Settings),
 
             CtlSkipRoundsToDrawStatistics
@@ -63,7 +63,7 @@ public sealed partial class SettingsControl : BaseUserControl
         return new()
         {
             SkipRoundsToDrawErrorMatrix = (int)CtlSkipRoundsToDrawErrorMatrix.Value,
-            SkipRoundsToDrawNetworks = (int)CtlSkipRoundsToDrawNetworks.Value,
+            NetworkFramesPerSecond = (int)CtlNetworkFramesPerSecond.Value,
             SkipRoundsToDrawStatistics = (int)CtlSkipRoundsToDrawStatistics.Value,
             IsNoSleepMode = CtlIsNoSleepMode.Value
         };
@@ -78,7 +78,7 @@ public sealed partial class SettingsControl : BaseUserControl
 public sealed class Settings
 {
     public int SkipRoundsToDrawErrorMatrix;
-    public int SkipRoundsToDrawNetworks;
+    public int NetworkFramesPerSecond;
     public int SkipRoundsToDrawStatistics;
     public bool IsNoSleepMode;
 }

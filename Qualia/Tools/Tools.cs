@@ -8,8 +8,7 @@ namespace Qualia.Tools;
 public sealed class LoopsLimit(int limit)
 {
     public const int ERROR_MATRIX = 0;
-    public const int NETWORK = 1;
-    public const int STATISTICS = 2;
+    public const int STATISTICS = 1;
 
     public int CurrentLimit = limit;
     public readonly int OriginalLimit = limit;
