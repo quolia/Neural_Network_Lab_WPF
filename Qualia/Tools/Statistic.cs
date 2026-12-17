@@ -134,10 +134,6 @@ public sealed class PlotterStatistics
 
     public class PlotPointsList : List<PlotPoint>
     {
-        private readonly List<PlotPoint> _pointsToRemove = new();
-
-        public int PointsToRemoveCount => _pointsToRemove.Count;
-
         public PlotPoint Last()
         {
             return base[Count - 1];
@@ -146,28 +142,6 @@ public sealed class PlotterStatistics
         public bool Any()
         {
             return Count > 0;
-        }
-
-        public void AddToRemove(PlotPoint point)
-        {
-            _pointsToRemove.Add(point);
-        }
-
-        public bool CommitRemove()
-        {
-            if (_pointsToRemove.Count == 0)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < _pointsToRemove.Count; ++i)
-            {
-                Remove(_pointsToRemove[i]);
-            }
-
-            _pointsToRemove.Clear();
-
-            return true;
         }
 
         public PlotPointsList Copy()

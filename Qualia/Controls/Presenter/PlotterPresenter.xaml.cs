@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using Qualia.Controls.Base;
@@ -74,9 +72,6 @@ public sealed partial class PlotterPresenter : BaseUserControl
 
             LinearOptimization(network.PlotterStatistics.PercentData, GetPointPercentData);
             LinearOptimization(network.PlotterStatistics.CostData, GetPointCostData);
-
-            DensityOptimization(network.PlotterStatistics.PercentData, GetPointPercentData);
-            DensityOptimization(network.PlotterStatistics.CostData, GetPointCostData);
 
             network.PlotterStatistics.CopyForRender = new(network.PlotterStatistics);
 
@@ -497,65 +492,6 @@ public sealed partial class PlotterPresenter : BaseUserControl
         var position = MathX.Max(0, MathX.Min(1, (point - lineStart) * line / line.LengthSquared));
 
         return (point - (lineStart + position * line)).Length;
-    }
-
-    private static void DensityOptimization(PlotterStatistics.PlotPointsList pointsData,
-        GetPointDelegate getPoint)
-    {
-        const int VANISH_AREA = 6;
-        const int MIN_POINTS_COUNT = 10;
-
-        while (true)
-        {
-            if (pointsData.Count <= MIN_POINTS_COUNT)
-            {
-                return;
-            }
-
-            for (var i = Rand.RandomFlat.Next() % 3; i < pointsData.Count - MIN_POINTS_COUNT; ++i)
-            {
-                var ticks = pointsData.Last().TimeTicks - pointsData[0].TimeTicks;
-
-                ref var point0 = ref getPoint(pointsData, pointsData[i], ticks);
-                ref var point5 = ref getPoint(pointsData, pointsData[i + 5], ticks);
-
-                if (MathX.Abs(point0.X - point5.X) < VANISH_AREA)
-                {
-                    List<Point> points = new()
-                    {
-                        getPoint(pointsData, pointsData[i + 1], ticks),
-                        getPoint(pointsData, pointsData[i + 2], ticks),
-                        getPoint(pointsData, pointsData[i + 3], ticks),
-                        getPoint(pointsData, pointsData[i + 4], ticks),
-                    };
-
-                    var maxY = points.Max(p => p.Y);
-                    var minY = points.Min(p => p.Y);
-
-                    for (var n = 0; n < points.Count; ++n)
-                    {
-                        if (points[n].Y < maxY && points[n].Y > minY)
-                        {
-                            pointsData.AddToRemove(pointsData[i + n + 1]);
-                        }
-                    }
-
-                    i += points.Count;
-                }
-
-                if (pointsData.Count - pointsData.PointsToRemoveCount < MIN_POINTS_COUNT)
-                {
-                    break;
-                }
-            }
-
-            if (pointsData.PointsToRemoveCount == 0)
-            {
-                return;
-            }
-
-            pointsData.CommitRemove();
-        }
     }
 
     public void Clear()
