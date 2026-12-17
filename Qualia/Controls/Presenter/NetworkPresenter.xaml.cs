@@ -155,6 +155,8 @@ public sealed partial class NetworkPresenter : BaseUserControl
         bool isHighlightChangedWeights,
         bool isShowOnlyUnchangedWeights)
     {
+        using var g = CtlCanvas.OpenVisual();
+
         NeuronDataModel prevNeuron = null;
         var neuron1 = layer1.Neurons.First;
 
@@ -183,7 +185,6 @@ public sealed partial class NetworkPresenter : BaseUserControl
                 while (neuron2 != null)
                 {
                     Pen pen = null;
-                    double opacity = 1;
 
                     var isWeightChanged = false;
                     var weightModel = neuron1.WeightTo(neuron2);
@@ -212,45 +213,42 @@ public sealed partial class NetworkPresenter : BaseUserControl
                         }
                     }
 
-                    if (opacity > 0)
+                    if (isShowOnlyChangedWeights)
                     {
-                        if (isShowOnlyChangedWeights)
+                        if (isWeightChanged)
+                        {
+                            if (!isShowOnlyUnchangedWeights)
+                            {
+                                pen = isHighlightChangedWeights ? _penChange : Draw.GetCachedPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2));
+                            }
+                        }
+                        else
+                        {
+                            pen = Draw.GetCachedPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2));
+                        }
+                    }
+                    else // show all weights
+                    {
+                        if (isShowOnlyUnchangedWeights)
+                        {
+                            if (!isWeightChanged)
+                            {
+                                pen = Draw.GetCachedPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2));
+                            }
+                        }
+                        else
                         {
                             if (isWeightChanged)
                             {
-                                if (!isShowOnlyUnchangedWeights)
+                                if (isHighlightChangedWeights)
                                 {
-                                    pen = isHighlightChangedWeights ? _penChange : Draw.GetPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2), 1);
+                                    pen = _penChange;
                                 }
                             }
-                            else
-                            {
-                                pen = Draw.GetPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2), 1);
-                            }
-                        }
-                        else // show all weights
-                        {
-                            if (isShowOnlyUnchangedWeights)
-                            {
-                                if (!isWeightChanged)
-                                {
-                                    pen = Draw.GetPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2), 1);
-                                }
-                            }
-                            else
-                            {
-                                if (isWeightChanged)
-                                {
-                                    if (isHighlightChangedWeights)
-                                    {
-                                        pen = _penChange;
-                                    }
-                                }
 
-                                if (pen == null)
-                                {
-                                    pen = Draw.GetPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2), 1);
-                                }
+                            if (pen == null)
+                            {
+                                pen = Draw.GetCachedPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2));
                             }
                         }
                     }
@@ -259,10 +257,8 @@ public sealed partial class NetworkPresenter : BaseUserControl
                     {
                         if (weightModel.Weight == prevWeight)
                         {
-                            pen.Thickness = 1.25;
+                            pen = Draw.GetCachedPen(isUseColorOfWeight ? weightModel.Weight : neuron1.AxW(neuron2), 1.25);
                         }
-
-                        pen.Brush.Opacity = opacity;
                     }
 
                     if (pen != null)
@@ -273,10 +269,7 @@ public sealed partial class NetworkPresenter : BaseUserControl
                                 TOP_OFFSET + GetVerticalShift(network, layer2) + neuron2.Id * GetVerticalDistance(layer2.Neurons.Count)));
                         }
 
-                        var point1 = _coordinator[neuron1];
-                        var point2 = _coordinator[neuron2];
-
-                        CtlCanvas.DrawLine(pen, ref point1, ref point2);
+                        g.DrawLine(pen, _coordinator[neuron1], _coordinator[neuron2]);
                         prevNeuron = neuron1;
                     }
 
@@ -290,6 +283,8 @@ public sealed partial class NetworkPresenter : BaseUserControl
 
     private void DrawLayerNeurons(bool fullState, NetworkDataModel network, LayerDataModel layer)
     {
+        using var g = CtlCanvas.OpenVisual();
+
         NeuronDataModel prevNeuron = null;
         var neuron = layer.Neurons.First;
 
@@ -317,7 +312,7 @@ public sealed partial class NetworkPresenter : BaseUserControl
                 }
                 prevNeuron = neuron;
 
-                var pen = Draw.GetPen(neuron.Activation);
+                var pen = Draw.GetCachedPen(neuron.Activation);
                 var brush = pen.Brush;
 
                 var centerPoint = _coordinator[neuron];
@@ -336,7 +331,7 @@ public sealed partial class NetworkPresenter : BaseUserControl
                     }
                 }
 
-                CtlCanvas.DrawEllipse(brush, pen, ref centerPoint, radius, radius);
+                g.DrawEllipse(brush, pen, centerPoint, radius, radius);
                     
                 if (layer.IsOutputLayer
                     && !string.IsNullOrEmpty(neuron.Label)) 
@@ -349,7 +344,7 @@ public sealed partial class NetworkPresenter : BaseUserControl
                         Draw.GetBrush(in ColorsX.Black),
                         RenderSettings.PixelsPerDip);
 
-                    CtlCanvas.DrawText(text, ref Points.Get(centerPoint.X - text.Width / 2, centerPoint.Y + NEURON_RADIUS + 3));
+                    g.DrawText(text, new Point(centerPoint.X - text.Width / 2, centerPoint.Y + NEURON_RADIUS + 3));
                 }
             }
 

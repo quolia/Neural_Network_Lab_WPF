@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -116,6 +117,10 @@ public static class RenderSettings
 
 public static class Draw
 {
+    // Frozen pens by color and thickness. The number of colors given by GetColor(double) is limited.
+    [ThreadStatic]
+    private static Dictionary<(Color Color, double Thickness), Pen> s_cachedPens;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static System.Drawing.Color MediaColorToSystemColor(in Color wpfColor)
     {
@@ -214,6 +219,27 @@ public static class Draw
         }
 
         return new(GetBrush(v, alpha), RenderSettings.ScaleThickness(width));
+    }
+
+    // The same pen as GetPen(v) gives, but shared and frozen: it must not be modified.
+    public static Pen GetCachedPen(double v)
+    {
+        return GetCachedPen(v, RenderSettings.ScaleThickness(RenderSettings.PixelSize));
+    }
+
+    public static Pen GetCachedPen(double v, double thickness)
+    {
+        s_cachedPens ??= new();
+
+        var color = GetColor(v);
+        if (!s_cachedPens.TryGetValue((color, thickness), out var pen))
+        {
+            pen = new(GetBrush(in color), thickness);
+            pen.Freeze();
+            s_cachedPens.Add((color, thickness), pen);
+        }
+
+        return pen;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

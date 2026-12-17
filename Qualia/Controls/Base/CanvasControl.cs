@@ -27,7 +27,7 @@ public sealed class CanvasControl : Panel
 
     public void DrawRectangle(Brush brush, Pen pen, ref Rect rect)
     {
-        using var g = G();
+        using var g = OpenVisual();
 
         rect.X = _scaleFunc(rect.X);
         rect.Y = _scaleFunc(rect.Y);
@@ -39,7 +39,7 @@ public sealed class CanvasControl : Panel
 
     public void DrawRectangle(Brush brush, Pen pen, ref Point leftUpConer, double width, double height)
     {
-        using var g = G();
+        using var g = OpenVisual();
 
         ref var rect = ref Rects.Get(leftUpConer.X, leftUpConer.Y, width, height);
 
@@ -53,7 +53,7 @@ public sealed class CanvasControl : Panel
 
     public void DrawText(FormattedText text, ref Point point, double angle = 0)
     {
-        using var g = G();
+        using var g = OpenVisual();
 
         point.X = _scaleFunc(point.X);
         point.Y = _scaleFunc(point.Y);
@@ -77,7 +77,7 @@ public sealed class CanvasControl : Panel
 
     public void DrawLine(Pen pen, ref Point point1, ref Point point2)
     {
-        using var g = G();
+        using var g = OpenVisual();
 
         point1.X = _scaleFunc(point1.X);
         point1.Y = _scaleFunc(point1.Y);
@@ -99,7 +99,7 @@ public sealed class CanvasControl : Panel
 
     public void DrawEllipse(Brush brush, Pen pen, ref Point center, double radiusX, double radiusY)
     {
-        using var g = G();
+        using var g = OpenVisual();
 
         center.X = _scaleFunc(center.X);
         center.Y = _scaleFunc(center.Y);
@@ -121,7 +121,9 @@ public sealed class CanvasControl : Panel
         return _visuals[index];
     }
     
-    private DrawingContext G()
+    // Opens one visual for a batch of primitives: a visual per primitive is too expensive when there are many of them.
+    // The caller must dispose the context.
+    public DrawingContext OpenVisual()
     {
         DrawingVisual dv = new();
         _visuals.Add(dv);
