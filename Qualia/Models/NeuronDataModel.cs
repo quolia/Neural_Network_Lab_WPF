@@ -38,8 +38,13 @@ public sealed class NeuronDataModel : ListXNode<NeuronDataModel>
         var weightsCount = layer.WeightsPerNeuron;
         var weightsOffset = id * weightsCount;
 
-        Weights = new ListX<WeightDataModel>(weightsCount);
-        Range.For(weightsCount, i => Weights.Add(new(i, layer.Weights, weightsOffset + i)));
+        var weights = new WeightDataModel[weightsCount];
+        for (var i = 0; i < weightsCount; ++i)
+        {
+            weights[i] = new(i, layer.Weights, weightsOffset + i);
+        }
+
+        Weights = new(weights);
     }
 
     // Value used as a parameter of activation function.

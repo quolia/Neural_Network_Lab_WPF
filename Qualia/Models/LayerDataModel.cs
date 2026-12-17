@@ -45,7 +45,12 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
         WeightsPerNeuron = weightsCountPerNeuron;
         Weights = new double[neuronsCount * weightsCountPerNeuron];
 
-        Neurons = new(neuronsCount);
-        Range.For(neuronsCount, neuronId => Neurons.Add(new(neuronId, this)));
+        var neurons = new NeuronDataModel[neuronsCount];
+        for (var i = 0; i < neuronsCount; ++i)
+        {
+            neurons[i] = new(i, this);
+        }
+
+        Neurons = new(neurons);
     }
 }

@@ -16,6 +16,27 @@ public sealed class ListX<T>(int capacity) where T : ListXNode<T>
 
     public int Count => _array.Length;
 
+    // Takes the array as is: adding nodes one by one is too slow for long lists.
+    public ListX(T[] nodes)
+        : this(nodes.Length)
+    {
+        if (nodes.Length == 0)
+        {
+            return;
+        }
+
+        _array = nodes;
+
+        for (var i = 1; i < nodes.Length; ++i)
+        {
+            nodes[i].Previous = nodes[i - 1];
+            nodes[i - 1].Next = nodes[i];
+        }
+
+        First = nodes[0];
+        Last = nodes[^1];
+    }
+
     public void Add(T node)
     {
         if (IndexOf(node) >= 0)

@@ -193,21 +193,25 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             var active = prevLayer.ActiveNeurons;
             var activeCount = FindNonZero(prevActivations, active);
 
-            var derivatives = prevLayer.Derivatives;
-            for (var k = 0; k < activeCount; ++k)
-            {
-                var i = active[k];
-                var prevNeuron = prevNeurons[i];
-                derivatives[k] = prevNeuron.ActivationFunction.Derivative(prevX[i], prevActivations[i], prevNeuron.ActivationFunctionParam);
-            }
-
             // You can swap these two steps and see what happens.
             // Experiment: DotsCount 784_21_21_21.
 
             // 1. The errors of the previous layer, accumulated with the weights before the update,
             //    in the order of the layer neurons. Every neuron has its own chain of additions,
             //    so four neurons are processed at once to run the chains in parallel.
-            AccumulateErrors(errors, weights, prevErrors, active, derivatives, activeCount);
+            //    The errors of the final layer are not needed: no weights before it are updated.
+            if (prevLayer != finalLayer)
+            {
+                var derivatives = prevLayer.Derivatives;
+                for (var k = 0; k < activeCount; ++k)
+                {
+                    var i = active[k];
+                    var prevNeuron = prevNeurons[i];
+                    derivatives[k] = prevNeuron.ActivationFunction.Derivative(prevX[i], prevActivations[i], prevNeuron.ActivationFunctionParam);
+                }
+
+                AccumulateErrors(errors, weights, prevErrors, active, derivatives, activeCount);
+            }
 
             // 2. The weights update.
             switch (optimizer)
@@ -547,13 +551,11 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
                 while (newNeuron != null)
                 {
                     var neuron = layer.Neurons.Find(n => n.VisualId == newNeuron.VisualId);
-                    var newWeight = newNeuron.Weights.First;
-                    while (newWeight != null)
+                    var weightsCount = neuron?.Weights.Count ?? 0;
+                    var newWeights = newNeuron.Weights;
+                    for (var i = 0; i < newWeights.Count; ++i) // The index of a weight is its id.
                     {
-                        var weight = neuron?.Weights.Find(w => w.Id == newWeight.Id);
-                        newWeight.Weight = weight?.Weight ?? 0; // The new neuron weight.
-
-                        newWeight = newWeight.Next;
+                        newWeights[i].Weight = i < weightsCount ? neuron.Weights[i].Weight : 0; // 0 is the new neuron weight.
                     }
 
                     newNeuron = newNeuron.Next;

@@ -244,6 +244,7 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
         private static byte[] s_array;
         private static byte[][] s_array2;
+        private static object[] s_solutionParams;
 
         public Control GetVisualControl() => s_control;
 
@@ -274,6 +275,8 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
             {
                 s_array2[i] = new byte[DIMENSION];
             }
+
+            s_solutionParams = new object[] { s_array, s_array2 };
         }
 
         public void SetIsPreventRepetition(bool isPreventDataRepetition)
@@ -329,16 +332,9 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
                     intNumber = _maxCrossesAmountToCount;
                 }
 
-                var neurons = network.Layers.First.Neurons;
-                var neuron = neurons.First;
-
-                while (neuron != null)
-                {
-                    neuron.X = 
-                        neuron.Activation = network.InputInitial0;
-                    
-                    neuron = neuron.Next;
-                }
+                // The field is drawn in the array of points, then it is copied to the input layer.
+                var points = s_array;
+                Array.Clear(points);
 
                 var number = intNumber;
 
@@ -349,64 +345,38 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
                     var x = 1 + Rand.RandomFlat.Next(DIMENSION - 2);
                     var y = Rand.RandomFlat.Next(DIMENSION - 2);
 
-                    ind = Rand.RandomFlat.Next(neurons.Count - DIMENSION * 2); // Exclude the last two lines.
-                    var activeNeuron = neurons[ind];
+                    ind = Rand.RandomFlat.Next(points.Length - DIMENSION * 2); // Exclude the last two lines.
 
-                    while (activeNeuron.Activation == network.InputInitial1)
+                    var top = ind;
+                    while (points[top] == 1)
                     {
-                        activeNeuron = activeNeuron.Next;
-                        if (activeNeuron == null)
-                        {
-                            activeNeuron = neurons.First;
-                        }
+                        top = top + 1 < points.Length ? top + 1 : 0;
                     }
 
-                    activeNeuron.X = 
-                        activeNeuron.Activation = network.InputInitial1;
-
-                    var center = neurons[ind + DIMENSION];
-                    center.X = 
-                        center.Activation = network.InputInitial1;
-
-                    var left = neurons[ind + DIMENSION - 1];
-                    left.X = 
-                        left.Activation = network.InputInitial1;
-
-                    var right = neurons[ind + DIMENSION + 1];
-                    right.X = 
-                        right.Activation = network.InputInitial1;
-
-                    var bottom = neurons[ind + DIMENSION * 2];
-                    bottom.X = 
-                        bottom.Activation = network.InputInitial1;
+                    points[top] = 1;
+                    points[ind + DIMENSION] = 1; // center
+                    points[ind + DIMENSION - 1] = 1; // left
+                    points[ind + DIMENSION + 1] = 1; // right
+                    points[ind + DIMENSION * 2] = 1; // bottom
 
                     --number;
                 }
 
                 for (ind = 0; ind < _noisePointsAmount; ++ind)
                 {
-                    var activeNeuron = neurons[Rand.RandomFlat.Next(neurons.Count)];
-                    activeNeuron.X =
-                        activeNeuron.Activation = network.InputInitial1;
-
-                    var inactiveNeuron = neurons[Rand.RandomFlat.Next(neurons.Count)];
-                    inactiveNeuron.X = 
-                        inactiveNeuron.Activation = network.InputInitial0;
+                    points[Rand.RandomFlat.Next(points.Length)] = 1;
+                    points[Rand.RandomFlat.Next(points.Length)] = 0;
                 }
-
-                ind = 0;
-                network.Layers.First.Neurons.ForEach(n =>
-                {
-                    s_array[ind] = (byte)(n.Activation == network.InputInitial1 ? 1 : 0);
-                    ++ind;
-                });
 
                 for (var i = 0; i < DIMENSION; ++i)
                 {
                     Array.Copy(s_array, i * DIMENSION, s_array2[i], 0, DIMENSION);
                 }
 
-                var crossesAmount = Instance._solutions.GetResult(new object[] { s_array, s_array2 });
+                // It must be done before the solutions are executed: they may change the array.
+                SetInput(network, points);
+
+                var crossesAmount = Instance._solutions.GetResult(s_solutionParams);
 
                 if (!_isPreventRepetition || crossesAmount != _prevCrossesAmount)
                 {
@@ -414,7 +384,7 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
                     network.TargetOutputNeuronId = crossesAmount - _minCrossesAmountToCount;
 
-                    neuron = network.Layers.Last.Neurons.First;
+                    var neuron = network.Layers.Last.Neurons.First;
                     while (neuron != null)
                     {
                         neuron.Target = (neuron.Id == network.TargetOutputNeuronId) ? neuron.PositiveTargetValue : neuron.NegativeTargetValue;
@@ -424,6 +394,23 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
                     break;
                 }
             }
+        }
+
+        private static void SetInput(NetworkDataModel network, byte[] points)
+        {
+            var x = network.Layers.First.X;
+            Array.Fill(x, network.InputInitial0);
+
+            // Only a few points are active, so the empty parts are skipped at once.
+            for (var i = points.AsSpan().IndexOf((byte)1); i >= 0;)
+            {
+                x[i] = network.InputInitial1;
+
+                var next = points.AsSpan(i + 1).IndexOf((byte)1);
+                i = next < 0 ? -1 : i + 1 + next;
+            }
+
+            Array.Copy(x, network.Layers.First.Activations, x.Length);
         }
 
         private static unsafe int S1(byte[] array, byte[][] array2)
@@ -994,6 +981,12 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
         private static readonly MNISTControl s_control = new();
 
+        // Input neuron activations by the pixel brightness. All the input neurons have the same activation function.
+        private static readonly double[] s_activations = new double[256];
+        private static double s_inputInitial1 = double.NaN;
+        private static ActivationFunction s_activationFunction;
+        private static double s_activationFunctionParam;
+
         private static int _minNumber;
         private static int _maxNumber;
 
@@ -1086,14 +1079,17 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
                 image = s_control.Images[id];
             }
 
-            var count = network.Layers.First.Neurons.Count;
+            var inputLayer = network.Layers.First;
+            RefreshActivations(network.InputInitial1, inputLayer.Neurons.First);
 
-            for (var i = 0; i < count; ++i)
+            var x = inputLayer.X;
+            var pixels = image.Image;
+            for (var i = 0; i < x.Length; ++i)
             {
-                var n = network.Layers.First.Neurons[i];
-                n.Activation =
-                    n.X = n.ActivationFunction.Do(network.InputInitial1 * image.Image[i] / 255, n.ActivationFunctionParam);
+                x[i] = s_activations[pixels[i]];
             }
+
+            Array.Copy(x, inputLayer.Activations, x.Length);
 
             network.TargetOutputNeuronId = image.Label - _minNumber;
 
@@ -1102,6 +1098,25 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
             {
                 neuron.Target = (neuron.Id == network.TargetOutputNeuronId) ? neuron.PositiveTargetValue : neuron.NegativeTargetValue;
                 neuron = neuron.Next;
+            }
+        }
+
+        private static void RefreshActivations(double inputInitial1, NeuronDataModel neuron)
+        {
+            if (s_inputInitial1 == inputInitial1
+                && s_activationFunction == neuron.ActivationFunction
+                && s_activationFunctionParam == neuron.ActivationFunctionParam)
+            {
+                return;
+            }
+
+            s_inputInitial1 = inputInitial1;
+            s_activationFunction = neuron.ActivationFunction;
+            s_activationFunctionParam = neuron.ActivationFunctionParam;
+
+            for (var i = 0; i < s_activations.Length; ++i)
+            {
+                s_activations[i] = s_activationFunction.Do(inputInitial1 * i / 255, s_activationFunctionParam);
             }
         }
 
