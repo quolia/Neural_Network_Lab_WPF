@@ -1,4 +1,5 @@
-﻿using Qualia.Tools;
+﻿using Qualia.Controls.Splash;
+using Qualia.Tools;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -17,6 +18,13 @@ public partial class App : Application
 
         AppDomain.CurrentDomain.UnhandledException += CurrentDomain_OnUnhandledException;
         TaskScheduler.UnobservedTaskException += TaskScheduler_OnUnobservedTaskException;
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        SplashWindow.Open();
+
+        base.OnStartup(e);
     }
 
     private const string WorkingFolderName = "Working";

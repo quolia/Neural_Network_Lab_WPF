@@ -12,6 +12,7 @@ using Microsoft.Win32;
 using Qualia.Controls.Base;
 using Qualia.Controls.Misc;
 using Qualia.Controls.Presenter;
+using Qualia.Controls.Splash;
 using Qualia.Models;
 using Qualia.Network;
 using Qualia.Tools;
@@ -91,6 +92,9 @@ public sealed partial class Main : WindowResizeControl, IDisposable
         };
 
         LoadConfig();
+
+        // After the first drawing of the window.
+        Dispatcher.BeginInvoke(SplashWindow.OnProgramLoaded, DispatcherPriority.ContextIdle);
     }
 
     private void LoadConfig()
