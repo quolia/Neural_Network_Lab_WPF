@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace Qualia.Tools;
 
@@ -79,6 +80,56 @@ public sealed class PlotterStatistics
     {
         public readonly double Value = value;
         public readonly long TimeTicks = timeTicks;
+
+        // The limits of the slope of the line from this point to the next one. While the slope is inside them,
+        // the line passes near all the points removed between these two. Without the limits the removed points
+        // would be forgotten, and after many small steps the line could go far away from them.
+        private double _minSlope = double.NegativeInfinity;
+        private double _maxSlope = double.PositiveInfinity;
+
+        private bool IsLineOverRemovedPoints => _maxSlope < double.PositiveInfinity;
+
+        /// <summary>
+        /// Returns true if the line from this point to the next one can replace the point between them and all the points
+        /// replaced before it: it passes not farther than the tolerance from each of them.
+        /// </summary>
+        public bool TryDrawLineOver(PlotPoint point, PlotPoint next, double y, double pointY, double nextY, double tolerance)
+        {
+            double time = point.TimeTicks - TimeTicks;
+            double nextTime = next.TimeTicks - TimeTicks;
+
+            if (time <= 0 || nextTime <= time || point.IsLineOverRemovedPoints)
+            {
+                return false;
+            }
+
+            var minSlope = Math.Max(_minSlope, (pointY - tolerance - y) / time);
+            var maxSlope = Math.Min(_maxSlope, (pointY + tolerance - y) / time);
+            var slope = (nextY - y) / nextTime;
+
+            if (slope < minSlope || slope > maxSlope)
+            {
+                return false;
+            }
+
+            _minSlope = minSlope;
+            _maxSlope = maxSlope;
+
+            return true;
+        }
+
+        /// <summary>
+        /// Must be called when the point after this one is removed. If that point had a line over other removed points,
+        /// its limits are lost, so the line from this point must not be made longer any more.
+        /// </summary>
+        public void OnNextRemoved(PlotPoint point)
+        {
+            if (point.IsLineOverRemovedPoints)
+            {
+                _minSlope = double.PositiveInfinity;
+                _maxSlope = double.NegativeInfinity;
+            }
+        }
     }
 
     public class PlotPointsList : List<PlotPoint>

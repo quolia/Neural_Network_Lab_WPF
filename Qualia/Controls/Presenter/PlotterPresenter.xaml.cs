@@ -350,83 +350,153 @@ public sealed partial class PlotterPresenter : BaseUserControl
         return ref Points.Get(pointX, pointY);
     }
 
+    // Removes the points that are not needed, because without them the plot looks the same:
+    // the points that lie in one heap, and a point that lies on the line between its neighbours.
+    // The points are added to the end of the plot all the time, so one pass from the beginning is enough.
     private void LinearOptimization(PlotterStatistics.PlotPointsList pointsData,
         GetPointDelegate getPoint)
     {
         const double VANISH_AREA = 3.5;
+        const double LINE_TOLERANCE = 4; // The max vertical distance in pixels from a removed point to the line.
+        const double MIN_HEIGHT = 200; // On a lower plot the tolerance would be a big part of the scale.
         const int MIN_POINTS_COUNT = 10;
 
-        while (true)
+        // The points keep the limits of the line, so they must not depend on the size of the plot.
+        var height = ActualHeight - AXIS_OFFSET;
+        var tolerance = LINE_TOLERANCE / MathX.Max(height, MIN_HEIGHT);
+
+        if (pointsData.Count <= MIN_POINTS_COUNT || height <= 0)
         {
-            if (pointsData.Count <= MIN_POINTS_COUNT)
+            return;
+        }
+
+        var scaleY = MathX.Max(1, MIN_HEIGHT / height);
+
+        RemoveHeaps(pointsData, getPoint, scaleY, MIN_POINTS_COUNT);
+
+        var count = pointsData.Count;
+
+        var ticks = pointsData.Last().TimeTicks - pointsData[0].TimeTicks;
+
+        // The points are moved to the beginning of the list over the removed ones.
+        var keptCount = 1;
+        var previousPoint = getPoint(pointsData, pointsData[0], ticks);
+        var point = getPoint(pointsData, pointsData[1], ticks);
+
+        for (var i = 1; i < count - 1; ++i)
+        {
+            var previousData = pointsData[keptCount - 1];
+            var pointData = pointsData[i];
+            var nextData = pointsData[i + 1];
+            var nextPoint = getPoint(pointsData, nextData, ticks);
+
+            var isRemoved = keptCount + (count - i) > MIN_POINTS_COUNT
+                            && (previousData.TryDrawLineOver(pointData,
+                                    nextData,
+                                    previousPoint.Y / height,
+                                    point.Y / height,
+                                    nextPoint.Y / height,
+                                    tolerance)
+                                || point.X - previousPoint.X < VANISH_AREA
+                                && MathX.Abs(point.Y - previousPoint.Y) * scaleY < VANISH_AREA);
+
+            if (isRemoved)
             {
-                return;
+                previousData.OnNextRemoved(pointData);
+            }
+            else
+            {
+                pointsData[keptCount++] = pointData;
+                previousPoint = point;
             }
 
-            for (var i = Rand.RandomFlat.Next() % 2; i < pointsData.Count - MIN_POINTS_COUNT; ++i)
+            point = nextPoint;
+        }
+
+        pointsData[keptCount++] = pointsData[count - 1];
+        pointsData.RemoveRange(keptCount, count - keptCount);
+    }
+
+    // A heap is the points whose markers cover each other, because they are too close in time.
+    // Only the highest and the lowest points of a heap are kept, so the range of the values stays the same.
+    // A low heap is replaced with one point.
+    private static void RemoveHeaps(PlotterStatistics.PlotPointsList pointsData,
+        GetPointDelegate getPoint,
+        double scaleY,
+        int minPointsCount)
+    {
+        const double HEAP_WIDTH = 8;
+        const double LOW_HEAP_HEIGHT = 5; // The size of a marker.
+        const double MAX_DISTANCE = 4; // From a removed point to the line between the highest and the lowest ones.
+
+        var count = pointsData.Count;
+        var ticks = pointsData.Last().TimeTicks - pointsData[0].TimeTicks;
+
+        // The first point is the beginning of the time-line, and the last one is the current state. They are always kept.
+        var keptCount = 1;
+        var start = 1;
+
+        while (start < count - 1)
+        {
+            var startPoint = getPoint(pointsData, pointsData[start], ticks);
+            var (top, bottom) = (startPoint, startPoint);
+            var (topIndex, bottomIndex) = (start, start);
+
+            var end = start + 1;
+            for (; end < count - 1; ++end)
             {
-                var ticks = pointsData.Last().TimeTicks - pointsData[0].TimeTicks;
-
-                ref var point0 = ref getPoint(pointsData, pointsData[i], ticks);
-                ref var point1 = ref getPoint(pointsData, pointsData[i + 1], ticks);
-                ref var point2 = ref getPoint(pointsData, pointsData[i + 2], ticks);
-
-                if (IsSameLine(point0, point1, point2))
+                var point = getPoint(pointsData, pointsData[end], ticks);
+                if (point.X - startPoint.X >= HEAP_WIDTH)
                 {
-                    pointsData.AddToRemove(pointsData[i + 1]);
+                    break;
+                }
 
-                    if (pointsData.Count - pointsData.PointsToRemoveCount < MIN_POINTS_COUNT)
-                    {
-                        break;
-                    }
+                if (point.Y < top.Y)
+                {
+                    (top, topIndex) = (point, end);
+                }
+                else if (point.Y > bottom.Y)
+                {
+                    (bottom, bottomIndex) = (point, end);
+                }
+            }
 
-                    i += 1;
+            var isLowHeap = (bottom.Y - top.Y) * scaleY < LOW_HEAP_HEIGHT;
+
+            for (var i = start; i < end; ++i)
+            {
+                var pointData = pointsData[i];
+
+                var isRemoved = keptCount + (count - i) > minPointsCount
+                                && (isLowHeap
+                                    ? i != start
+                                    : i != topIndex
+                                      && i != bottomIndex
+                                      && GetDistanceToLine(getPoint(pointsData, pointData, ticks), top, bottom) * scaleY < MAX_DISTANCE);
+
+                if (isRemoved)
+                {
+                    pointsData[keptCount - 1].OnNextRemoved(pointData);
                 }
                 else
                 {
-                    if ((point1.X - point0.X) < VANISH_AREA && MathX.Abs(point1.Y - point0.Y) < VANISH_AREA)
-                    {
-                        pointsData.AddToRemove(pointsData[i + 1]);
-
-                        if (pointsData.Count - pointsData.PointsToRemoveCount < MIN_POINTS_COUNT)
-                        {
-                            break;
-                        }
-
-                        i += 2;
-                    }
+                    pointsData[keptCount++] = pointData;
                 }
             }
 
-            if (pointsData.PointsToRemoveCount == 0)
-            {
-                return;
-            }
-
-            pointsData.CommitRemove();
+            start = end;
         }
+
+        pointsData[keptCount++] = pointsData[count - 1];
+        pointsData.RemoveRange(keptCount, count - keptCount);
     }
 
-    private static bool IsSameLine(Point p1, Point p2, Point p3)
+    private static double GetDistanceToLine(Point point, Point lineStart, Point lineEnd)
     {
-        var x1 = (int)p1.X;
-        var y1 = (int)p1.Y;
+        var line = lineEnd - lineStart;
+        var position = MathX.Max(0, MathX.Min(1, (point - lineStart) * line / line.LengthSquared));
 
-        var x2 = (int)p2.X;
-        var y2 = (int)p2.Y;
-
-        var x3 = (int)p3.X;
-        var y3 = (int)p3.Y;
-
-        if (x2 - x1 == 0 || x3 - x2 == 0)
-        {
-            return false;
-        }
-
-        double a1 = 100 * (y2 - y1) / (x2 - x1);
-        double a2 = 100 * (y3 - y2) / (x3 - x2);
-
-        return (int)a1 == (int)a2;
+        return (point - (lineStart + position * line)).Length;
     }
 
     private static void DensityOptimization(PlotterStatistics.PlotPointsList pointsData,
