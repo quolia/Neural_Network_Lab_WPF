@@ -12,7 +12,19 @@ namespace Qualia.Controls.Task;
 
 public sealed partial class MNISTControl : BaseUserControl
 {
-    public readonly List<MNISTImage> Images = new();
+    // All the images are kept in a few arrays, because the task takes a random image in every round,
+    // and separate objects would be read from the memory several times slower.
+
+    // The number on every image.
+    private byte[] _labels = Array.Empty<byte>();
+
+    // Most of the pixels of an image are empty, so only the others are kept: the index of a pixel * 256 + its brightness.
+    // The pixels of the image i are _pixels[_pixelsStart[i].._pixelsStart[i + 1]].
+    private int[] _pixels = Array.Empty<int>();
+    private int[] _pixelsStart = new int[1];
+
+    public ReadOnlySpan<byte> Labels => _labels;
+    public ReadOnlySpan<int> GetPixels(int image) => _pixels.AsSpan(_pixelsStart[image].._pixelsStart[image + 1]);
 
     private readonly string _imagesGzPath = Path.Combine(FileHelper.MnistPath, "train-images-idx3-ubyte.gz");
     private readonly string _labelsGzPath = Path.Combine(FileHelper.MnistPath, "train-labels-idx1-ubyte.gz");
@@ -132,7 +144,7 @@ public sealed partial class MNISTControl : BaseUserControl
 
     private void LoadImages(string fileName)
     {
-        Images.Clear();
+        ClearImages();
 
         if (!File.Exists(fileName))
         {
@@ -203,17 +215,38 @@ public sealed partial class MNISTControl : BaseUserControl
             throw new Exception("Invalid MNIST images file format.");
         }
 
+        List<int> pixels = new(numberOfImages * 160); // There are about 150 not empty pixels in an image.
+        var pixelsStart = new int[numberOfImages + 1];
+
+        var image = new byte[28 * 28];
         for (var i = 0; i < numberOfImages; ++i)
         {
-            MNISTImage image = new();
-            if (file.Read(image.Image, 0, image.Image.Length) != image.Image.Length)
+            if (file.Read(image, 0, image.Length) != image.Length)
             {
-                Images.Clear();
                 throw new Exception("Invalid MNIST images file format.");
             }
 
-            Images.Add(image);
+            for (var k = 0; k < image.Length; ++k)
+            {
+                if (image[k] != 0)
+                {
+                    pixels.Add(k << 8 | image[k]);
+                }
+            }
+
+            pixelsStart[i + 1] = pixels.Count;
         }
+
+        _labels = new byte[numberOfImages];
+        _pixels = pixels.ToArray();
+        _pixelsStart = pixelsStart;
+    }
+
+    private void ClearImages()
+    {
+        _labels = Array.Empty<byte>();
+        _pixels = Array.Empty<int>();
+        _pixelsStart = new int[1];
     }
 
     private void LoadLabels(string fileName)
@@ -254,15 +287,14 @@ public sealed partial class MNISTControl : BaseUserControl
         }
 
         var numberOfImages = BitConverter.ToInt32(buffer, 0);
-        if (numberOfImages != Images.Count)
+        if (numberOfImages != _labels.Length)
         {
             throw new Exception("Invalid MNIST labels file format.");
         }
 
         for (var i = 0; i < numberOfImages; ++i)
         {
-            var image = Images[i];
-            image.Label = (byte)file.ReadByte();
+            _labels[i] = (byte)file.ReadByte();
         }
     }
 
@@ -273,10 +305,4 @@ public sealed partial class MNISTControl : BaseUserControl
         using GZipStream decompressionStream = new(srcStream, CompressionMode.Decompress, false);
         decompressionStream.CopyTo(targetStream);
     }
-}
-
-public sealed class MNISTImage
-{
-    public readonly byte[] Image = new byte[28 * 28];
-    public byte Label;
 }

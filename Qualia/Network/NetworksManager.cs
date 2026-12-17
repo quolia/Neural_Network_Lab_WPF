@@ -256,11 +256,13 @@ public sealed class NetworksManager
     {
         var baseNetwork = NetworkModels.First;
         baseNetwork.BackPropagationStrategy.PrepareForRound(baseNetwork);
+
+        var baseInputLayer = baseNetwork.Layers.First;
+        baseInputLayer.IsActiveNeuronsReady = false; // The task sets it, if it knows the active neurons.
+
         _taskFunction.Do(baseNetwork, _taskFunction.DistributionFunction, _taskFunction.DistributionFunctionParam);
 
         // copy first layer state and last layer targets to other networks
-
-        var baseInputLayer = baseNetwork.Layers.First;
 
         var network = baseNetwork.Next;
         while (network != null)
@@ -276,6 +278,14 @@ public sealed class NetworksManager
             var inputLayer = network.Layers.First;
             Array.Copy(baseInputLayer.X, inputLayer.X, inputLayer.X.Length);
             Array.Copy(baseInputLayer.Activations, inputLayer.Activations, inputLayer.Activations.Length);
+
+            inputLayer.IsActiveNeuronsReady = baseInputLayer.IsActiveNeuronsReady;
+            if (baseInputLayer.IsActiveNeuronsReady)
+            {
+                Array.Copy(baseInputLayer.ActiveNeurons, inputLayer.ActiveNeurons, baseInputLayer.ActiveNeuronsCount);
+                inputLayer.ActiveNeuronsCount = baseInputLayer.ActiveNeuronsCount;
+                inputLayer.IsActiveNeuronsAllNonZero = baseInputLayer.IsActiveNeuronsAllNonZero;
+            }
 
             var baseNeuron = baseNetwork.Layers.Last.Neurons.First;
             var neuron = network.Layers.Last.Neurons.First;

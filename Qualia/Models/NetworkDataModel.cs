@@ -42,6 +42,13 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
 
     private NetworkDataModel _copy;
 
+    // The sums of a layer are calculated by columns if a row of the weights is not longer than this.
+    private const int MAX_STRIDE_FOR_COLUMNS = 32;
+
+    // The size of a block of the weights in BackPropagation: 16 KB.
+    private const int WEIGHTS_IN_BLOCK = 2048;
+    private const int MIN_ROWS_IN_BLOCK = 4;
+
     public NetworkDataModel(long visualId, IReadOnlyList<int> layersSizes)
     {
         VisualId = visualId;
@@ -91,7 +98,7 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
     }
 
     // For every next layer neuron j: X[j] = sum of (a[i] * w[i, j]) over the neurons i of the layer with a[i] > 0.
-    // Inactive neurons are skipped at once. The order of additions for every X[j] is the same as in a plain loop over i.
+    // Inactive neurons are skipped at once.
     public unsafe void FeedForward()
     {
         var layer = Layers.First;
@@ -103,11 +110,15 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             var activations = layer.Activations;
             var sums = nextLayer.X;
 
-            var active = layer.ActiveNeurons;
-            var activeCount = FindPositive(activations, active, out layer.IsActiveNeuronsAllNonZero);
-            layer.ActiveNeuronsCount = activeCount;
+            if (!layer.IsActiveNeuronsReady)
+            {
+                layer.ActiveNeuronsCount = FindPositive(activations, layer.ActiveNeurons, out layer.IsActiveNeuronsAllNonZero);
+            }
 
-            CalculateSums(layer.Weights, layer.WeightsStride, activations, active, activeCount, sums);
+            layer.IsActiveNeuronsReady = false;
+
+            CalculateSums(layer.Weights, layer.WeightsStride, activations, layer.ActiveNeurons, layer.ActiveNeuronsCount, layer.NextSums);
+            Array.Copy(layer.NextSums, sums, sums.Length);
 
             var nextNeurons = nextLayer.Neurons.Items;
             var nextActivations = nextLayer.Activations;
@@ -115,6 +126,10 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             if (nextLayer == lastLayer && CostFunction is { IsSoftmaxOutput: true })
             {
                 Softmax(sums, nextActivations);
+            }
+            else if (GetCommonActivationFunction(nextNeurons) is { } function && function.DoLayer != null)
+            {
+                function.DoLayer(sums, nextActivations);
             }
             else
             {
@@ -127,6 +142,21 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
 
             layer = nextLayer;
         }
+    }
+
+    // Returns the activation function of the neurons if it is the same for all of them, or null.
+    private static ActivationFunction GetCommonActivationFunction(NeuronDataModel[] neurons)
+    {
+        var function = neurons[0].ActivationFunction;
+        for (var i = 1; i < neurons.Length; ++i)
+        {
+            if (neurons[i].ActivationFunction != function)
+            {
+                return null;
+            }
+        }
+
+        return function;
     }
 
     public unsafe void BackPropagation()
@@ -185,59 +215,67 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             var active = prevLayer.ActiveNeurons;
             var activeCount = prevLayer.IsActiveNeuronsAllNonZero ? prevLayer.ActiveNeuronsCount : FindNonZero(prevActivations, active);
 
-            // You can swap these two steps and see what happens.
-            // Experiment: DotsCount 784_21_21_21.
-
-            // 1. The errors of the previous layer, accumulated with the weights before the update,
-            //    in the order of the layer neurons. Every neuron has its own chain of additions,
-            //    so four neurons are processed at once to run the chains in parallel.
-            //    The errors of the final layer are not needed: no weights before it are updated.
-            if (prevLayer != finalLayer)
-            {
-                var derivatives = prevLayer.Derivatives;
-                for (var k = 0; k < activeCount; ++k)
-                {
-                    var i = active[k];
-                    var prevNeuron = prevNeurons[i];
-                    derivatives[k] = prevNeuron.ActivationFunction.Derivative(prevX[i], prevActivations[i], prevNeuron.ActivationFunctionParam);
-                }
-
-                AccumulateErrors(errors, weights, stride, prevErrors, active, derivatives, activeCount);
-            }
-
-            // 2. The weights update.
+            // The errors of the next layer with the padding, which is always zero.
             var rowErrors = prevLayer.NextErrors;
             Array.Copy(errors, rowErrors, errors.Length);
 
-            switch (optimizer)
+            // The errors of the final layer are not needed: no weights before it are updated.
+            var isErrorsNeeded = prevLayer != finalLayer;
+            var derivatives = prevLayer.Derivatives;
+            if (isErrorsNeeded)
             {
-                case OptimizerKind.Momentum:
-                {
-                    var velocities = prevLayer.Moments1 ??= new double[weights.Length];
-                    for (var k = 0; k < activeCount; ++k)
-                    {
-                        var i = active[k];
-                        UpdateWeightsMomentum(new Span<double>(weights, i * stride, stride), new Span<double>(velocities, i * stride, stride), rowErrors, prevActivations[i], learningRate);
-                    }
+                CalculateDerivatives(prevNeurons, prevX, prevActivations, active.AsSpan(0, activeCount), derivatives);
+            }
 
-                    break;
-                }
-                case OptimizerKind.Adam:
-                {
-                    var m = prevLayer.Moments1 ??= new double[weights.Length];
-                    var v = prevLayer.Moments2 ??= new double[weights.Length];
-                    for (var k = 0; k < activeCount; ++k)
-                    {
-                        var i = active[k];
-                        UpdateWeightsAdam(new Span<double>(weights, i * stride, stride), new Span<double>(m, i * stride, stride), new Span<double>(v, i * stride, stride),
-                            rowErrors, prevActivations[i], learningRate, adamCorrection1, adamCorrection2);
-                    }
+            double[] moments1 = null, moments2 = null;
+            if (optimizer != OptimizerKind.Sgd)
+            {
+                moments1 = prevLayer.Moments1 ??= new double[weights.Length];
+            }
 
-                    break;
+            if (optimizer == OptimizerKind.Adam)
+            {
+                moments2 = prevLayer.Moments2 ??= new double[weights.Length];
+            }
+
+            // The rows of the weights are processed by blocks, so in the second step they are still in the fastest cache.
+            var blockSize = Math.Max(MIN_ROWS_IN_BLOCK, WEIGHTS_IN_BLOCK / stride);
+
+            for (var start = 0; start < activeCount; start += blockSize)
+            {
+                var rows = active.AsSpan(start, Math.Min(blockSize, activeCount - start));
+
+                // You can swap these two steps and see what happens.
+                // Experiment: DotsCount 784_21_21_21.
+
+                // 1. The errors of the previous layer, with the weights before the update.
+                if (isErrorsNeeded)
+                {
+                    CalculateErrors(rowErrors, weights, stride, prevErrors, rows, derivatives);
                 }
-                default:
-                    UpdateWeights(weights, stride, prevActivations, active, activeCount, rowErrors, learningRate);
-                    break;
+
+                // 2. The weights update.
+                switch (optimizer)
+                {
+                    case OptimizerKind.Momentum:
+                        foreach (var i in rows)
+                        {
+                            UpdateWeightsMomentum(new Span<double>(weights, i * stride, stride), new Span<double>(moments1, i * stride, stride), rowErrors, prevActivations[i], learningRate);
+                        }
+
+                        break;
+                    case OptimizerKind.Adam:
+                        foreach (var i in rows)
+                        {
+                            UpdateWeightsAdam(new Span<double>(weights, i * stride, stride), new Span<double>(moments1, i * stride, stride), new Span<double>(moments2, i * stride, stride),
+                                rowErrors, prevActivations[i], learningRate, adamCorrection1, adamCorrection2);
+                        }
+
+                        break;
+                    default:
+                        UpdateWeights(weights, stride, prevActivations, rows, rowErrors, learningRate);
+                        break;
+                }
             }
 
             Array.Clear(errors);
@@ -245,54 +283,68 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
         }
     }
 
-    // prevErrors[i] += errors[j] * w[i, j] * derivative[i], for j in order, for every active neuron i.
-    private static void AccumulateErrors(double[] errors, double[] weights, int stride, double[] prevErrors, int[] active, double[] derivatives, int activeCount)
+    // derivatives[i] = the activation function derivative, for every active neuron i.
+    private static void CalculateDerivatives(NeuronDataModel[] neurons, double[] x, double[] activations, ReadOnlySpan<int> active, double[] derivatives)
     {
-        var count = errors.Length;
+        if (GetCommonActivationFunction(neurons) is { } function && function.LayerDerivative != null)
+        {
+            function.LayerDerivative(activations, derivatives);
+            return;
+        }
 
+        foreach (var i in active)
+        {
+            var neuron = neurons[i];
+            derivatives[i] = neuron.ActivationFunction.Derivative(x[i], activations[i], neuron.ActivationFunctionParam);
+        }
+    }
+
+    // prevErrors[i] = derivatives[i] * sum of (errors[j] * w[i, j]), for every row i.
+    // Four rows are processed at once to run their chains of additions in parallel.
+    private static void CalculateErrors(double[] errors, double[] weights, int stride, double[] prevErrors, ReadOnlySpan<int> rows, double[] derivatives)
+    {
         ref var e = ref MemoryMarshal.GetArrayDataReference(errors);
         ref var w = ref MemoryMarshal.GetArrayDataReference(weights);
 
         var k = 0;
-        for (; k + 4 <= activeCount; k += 4)
+        for (; k + 4 <= rows.Length; k += 4)
         {
-            int i0 = active[k], i1 = active[k + 1], i2 = active[k + 2], i3 = active[k + 3];
-            double d0 = derivatives[k], d1 = derivatives[k + 1], d2 = derivatives[k + 2], d3 = derivatives[k + 3];
-            double s0 = prevErrors[i0], s1 = prevErrors[i1], s2 = prevErrors[i2], s3 = prevErrors[i3];
+            int i0 = rows[k], i1 = rows[k + 1], i2 = rows[k + 2], i3 = rows[k + 3];
 
             ref var w0 = ref Unsafe.Add(ref w, i0 * stride);
             ref var w1 = ref Unsafe.Add(ref w, i1 * stride);
             ref var w2 = ref Unsafe.Add(ref w, i2 * stride);
             ref var w3 = ref Unsafe.Add(ref w, i3 * stride);
 
-            for (var j = 0; j < count; ++j)
+            Vector<double> s0 = default, s1 = default, s2 = default, s3 = default;
+
+            for (var j = 0; j < stride; j += Vector<double>.Count)
             {
-                var error = Unsafe.Add(ref e, j);
-                s0 += error * Unsafe.Add(ref w0, j) * d0;
-                s1 += error * Unsafe.Add(ref w1, j) * d1;
-                s2 += error * Unsafe.Add(ref w2, j) * d2;
-                s3 += error * Unsafe.Add(ref w3, j) * d3;
+                var error = Vector.LoadUnsafe(ref e, (nuint)j);
+                s0 = Vector.MultiplyAddEstimate(error, Vector.LoadUnsafe(ref w0, (nuint)j), s0);
+                s1 = Vector.MultiplyAddEstimate(error, Vector.LoadUnsafe(ref w1, (nuint)j), s1);
+                s2 = Vector.MultiplyAddEstimate(error, Vector.LoadUnsafe(ref w2, (nuint)j), s2);
+                s3 = Vector.MultiplyAddEstimate(error, Vector.LoadUnsafe(ref w3, (nuint)j), s3);
             }
 
-            prevErrors[i0] = s0;
-            prevErrors[i1] = s1;
-            prevErrors[i2] = s2;
-            prevErrors[i3] = s3;
+            prevErrors[i0] = Vector.Sum(s0) * derivatives[i0];
+            prevErrors[i1] = Vector.Sum(s1) * derivatives[i1];
+            prevErrors[i2] = Vector.Sum(s2) * derivatives[i2];
+            prevErrors[i3] = Vector.Sum(s3) * derivatives[i3];
         }
 
-        for (; k < activeCount; ++k)
+        for (; k < rows.Length; ++k)
         {
-            var i = active[k];
-            var d = derivatives[k];
-            var s = prevErrors[i];
-
+            var i = rows[k];
             ref var row = ref Unsafe.Add(ref w, i * stride);
-            for (var j = 0; j < count; ++j)
+
+            Vector<double> sum = default;
+            for (var j = 0; j < stride; j += Vector<double>.Count)
             {
-                s += Unsafe.Add(ref e, j) * Unsafe.Add(ref row, j) * d;
+                sum = Vector.MultiplyAddEstimate(Vector.LoadUnsafe(ref e, (nuint)j), Vector.LoadUnsafe(ref row, (nuint)j), sum);
             }
 
-            prevErrors[i] = s;
+            prevErrors[i] = Vector.Sum(sum) * derivatives[i];
         }
     }
 
@@ -400,87 +452,152 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
         return count;
     }
 
-    // sums[j] = sum of (activations[i] * weights[i, j]) over the active neurons i.
-    // The sums are calculated by blocks of columns and stay in the registers until a block is finished.
+    // sums[j] = sum of (activations[i] * weights[i, j]) over the active neurons i. The sums are padded as a row of the weights.
     private static void CalculateSums(double[] weights, int stride, double[] activations, int[] active, int activeCount, double[] sums)
+    {
+        if (stride <= MAX_STRIDE_FOR_COLUMNS)
+        {
+            CalculateSumsByColumns(weights, stride, activations, active, activeCount, sums);
+        }
+        else
+        {
+            CalculateSumsByRows(weights, stride, activations, active, activeCount, sums);
+        }
+    }
+
+    // For short rows: the sums are calculated by blocks of columns and stay in the registers until a block is finished.
+    // Every sum is split into several parts to run more chains of additions in parallel.
+    private static void CalculateSumsByColumns(double[] weights, int stride, double[] activations, int[] active, int activeCount, double[] sums)
     {
         var size = Vector<double>.Count;
         ref var w = ref MemoryMarshal.GetArrayDataReference(weights);
+        ref var s = ref MemoryMarshal.GetArrayDataReference(sums);
 
         var j = 0;
         for (; j <= stride - 4 * size; j += 4 * size)
         {
             Vector<double> s0 = default, s1 = default, s2 = default, s3 = default;
+            Vector<double> t0 = default, t1 = default, t2 = default, t3 = default;
 
-            for (var k = 0; k < activeCount; ++k)
+            var k = 0;
+            for (; k + 2 <= activeCount; k += 2)
             {
-                var i = active[k];
-                Vector<double> activation = new(activations[i]);
-                ref var row = ref Unsafe.Add(ref w, i * stride + j);
+                int i0 = active[k], i1 = active[k + 1];
+                Vector<double> a0 = new(activations[i0]), a1 = new(activations[i1]);
+                ref var w0 = ref Unsafe.Add(ref w, i0 * stride + j);
+                ref var w1 = ref Unsafe.Add(ref w, i1 * stride + j);
 
-                s0 += activation * Vector.LoadUnsafe(ref row);
-                s1 += activation * Vector.LoadUnsafe(ref row, (nuint)size);
-                s2 += activation * Vector.LoadUnsafe(ref row, (nuint)(2 * size));
-                s3 += activation * Vector.LoadUnsafe(ref row, (nuint)(3 * size));
+                s0 = Vector.MultiplyAddEstimate(a0, Vector.LoadUnsafe(ref w0), s0);
+                s1 = Vector.MultiplyAddEstimate(a0, Vector.LoadUnsafe(ref w0, (nuint)size), s1);
+                s2 = Vector.MultiplyAddEstimate(a0, Vector.LoadUnsafe(ref w0, (nuint)(2 * size)), s2);
+                s3 = Vector.MultiplyAddEstimate(a0, Vector.LoadUnsafe(ref w0, (nuint)(3 * size)), s3);
+                t0 = Vector.MultiplyAddEstimate(a1, Vector.LoadUnsafe(ref w1), t0);
+                t1 = Vector.MultiplyAddEstimate(a1, Vector.LoadUnsafe(ref w1, (nuint)size), t1);
+                t2 = Vector.MultiplyAddEstimate(a1, Vector.LoadUnsafe(ref w1, (nuint)(2 * size)), t2);
+                t3 = Vector.MultiplyAddEstimate(a1, Vector.LoadUnsafe(ref w1, (nuint)(3 * size)), t3);
             }
 
-            StoreSums(s0, sums, j);
-            StoreSums(s1, sums, j + size);
-            StoreSums(s2, sums, j + 2 * size);
-            StoreSums(s3, sums, j + 3 * size);
+            if (k < activeCount)
+            {
+                var i = active[k];
+                Vector<double> a = new(activations[i]);
+                ref var row = ref Unsafe.Add(ref w, i * stride + j);
+
+                s0 = Vector.MultiplyAddEstimate(a, Vector.LoadUnsafe(ref row), s0);
+                s1 = Vector.MultiplyAddEstimate(a, Vector.LoadUnsafe(ref row, (nuint)size), s1);
+                s2 = Vector.MultiplyAddEstimate(a, Vector.LoadUnsafe(ref row, (nuint)(2 * size)), s2);
+                s3 = Vector.MultiplyAddEstimate(a, Vector.LoadUnsafe(ref row, (nuint)(3 * size)), s3);
+            }
+
+            (s0 + t0).StoreUnsafe(ref s, (nuint)j);
+            (s1 + t1).StoreUnsafe(ref s, (nuint)(j + size));
+            (s2 + t2).StoreUnsafe(ref s, (nuint)(j + 2 * size));
+            (s3 + t3).StoreUnsafe(ref s, (nuint)(j + 3 * size));
         }
 
         for (; j < stride; j += size)
         {
-            Vector<double> s = default;
+            Vector<double> s0 = default, s1 = default, s2 = default, s3 = default;
 
-            for (var k = 0; k < activeCount; ++k)
+            var k = 0;
+            for (; k + 4 <= activeCount; k += 4)
             {
-                var i = active[k];
-                s += new Vector<double>(activations[i]) * Vector.LoadUnsafe(ref Unsafe.Add(ref w, i * stride + j));
+                int i0 = active[k], i1 = active[k + 1], i2 = active[k + 2], i3 = active[k + 3];
+                s0 = Vector.MultiplyAddEstimate(new(activations[i0]), Vector.LoadUnsafe(ref Unsafe.Add(ref w, i0 * stride + j)), s0);
+                s1 = Vector.MultiplyAddEstimate(new(activations[i1]), Vector.LoadUnsafe(ref Unsafe.Add(ref w, i1 * stride + j)), s1);
+                s2 = Vector.MultiplyAddEstimate(new(activations[i2]), Vector.LoadUnsafe(ref Unsafe.Add(ref w, i2 * stride + j)), s2);
+                s3 = Vector.MultiplyAddEstimate(new(activations[i3]), Vector.LoadUnsafe(ref Unsafe.Add(ref w, i3 * stride + j)), s3);
             }
 
-            StoreSums(s, sums, j);
+            for (; k < activeCount; ++k)
+            {
+                var i = active[k];
+                s0 = Vector.MultiplyAddEstimate(new(activations[i]), Vector.LoadUnsafe(ref Unsafe.Add(ref w, i * stride + j)), s0);
+            }
+
+            (s0 + s1 + s2 + s3).StoreUnsafe(ref s, (nuint)j);
         }
     }
 
-    // The last vector can be wider than the rest of the sums.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void StoreSums(Vector<double> vector, double[] sums, int offset)
+    // For long rows: the weights do not fit in the fastest cache, so they are read in the order they are stored, four rows at once.
+    private static void CalculateSumsByRows(double[] weights, int stride, double[] activations, int[] active, int activeCount, double[] sums)
     {
-        if (offset <= sums.Length - Vector<double>.Count)
+        ref var w = ref MemoryMarshal.GetArrayDataReference(weights);
+        ref var s = ref MemoryMarshal.GetArrayDataReference(sums);
+
+        Array.Clear(sums);
+
+        var k = 0;
+        for (; k + 4 <= activeCount; k += 4)
         {
-            vector.CopyTo(sums, offset);
-            return;
+            int i0 = active[k], i1 = active[k + 1], i2 = active[k + 2], i3 = active[k + 3];
+            Vector<double> a0 = new(activations[i0]), a1 = new(activations[i1]), a2 = new(activations[i2]), a3 = new(activations[i3]);
+
+            ref var w0 = ref Unsafe.Add(ref w, i0 * stride);
+            ref var w1 = ref Unsafe.Add(ref w, i1 * stride);
+            ref var w2 = ref Unsafe.Add(ref w, i2 * stride);
+            ref var w3 = ref Unsafe.Add(ref w, i3 * stride);
+
+            for (var j = 0; j < stride; j += Vector<double>.Count)
+            {
+                var sum = Vector.LoadUnsafe(ref s, (nuint)j);
+                sum = Vector.MultiplyAddEstimate(a0, Vector.LoadUnsafe(ref w0, (nuint)j), sum);
+                sum = Vector.MultiplyAddEstimate(a1, Vector.LoadUnsafe(ref w1, (nuint)j), sum);
+                sum = Vector.MultiplyAddEstimate(a2, Vector.LoadUnsafe(ref w2, (nuint)j), sum);
+                sum = Vector.MultiplyAddEstimate(a3, Vector.LoadUnsafe(ref w3, (nuint)j), sum);
+                sum.StoreUnsafe(ref s, (nuint)j);
+            }
         }
 
-        for (var j = offset; j < sums.Length; ++j)
+        for (; k < activeCount; ++k)
         {
-            sums[j] = vector[j - offset];
+            var i = active[k];
+            Vector<double> a = new(activations[i]);
+            ref var row = ref Unsafe.Add(ref w, i * stride);
+
+            for (var j = 0; j < stride; j += Vector<double>.Count)
+            {
+                Vector.MultiplyAddEstimate(a, Vector.LoadUnsafe(ref row, (nuint)j), Vector.LoadUnsafe(ref s, (nuint)j)).StoreUnsafe(ref s, (nuint)j);
+            }
         }
     }
 
     // In the methods below all the rows have the same length: a whole number of vectors.
 
-    // weights[i, j] += activations[i] * errors[j] * learningRate, for every active neuron i.
-    private static void UpdateWeights(double[] weights, int stride, double[] activations, int[] active, int activeCount, double[] errors, double learningRate)
+    // weights[i, j] += activations[i] * learningRate * errors[j], for every row i.
+    private static void UpdateWeights(double[] weights, int stride, double[] activations, ReadOnlySpan<int> rows, double[] errors, double learningRate)
     {
         ref var w = ref MemoryMarshal.GetArrayDataReference(weights);
         ref var e = ref MemoryMarshal.GetArrayDataReference(errors);
 
-        Vector<double> vLearningRate = new(learningRate);
-
-        for (var k = 0; k < activeCount; ++k)
+        foreach (var i in rows)
         {
-            var i = active[k];
-            Vector<double> activation = new(activations[i]);
+            Vector<double> rate = new(activations[i] * learningRate);
             ref var row = ref Unsafe.Add(ref w, i * stride);
 
             for (var j = 0; j < stride; j += Vector<double>.Count)
             {
-                var vw = Vector.LoadUnsafe(ref row, (nuint)j);
-                var ve = Vector.LoadUnsafe(ref e, (nuint)j);
-                (vw + activation * ve * vLearningRate).StoreUnsafe(ref row, (nuint)j);
+                Vector.MultiplyAddEstimate(rate, Vector.LoadUnsafe(ref e, (nuint)j), Vector.LoadUnsafe(ref row, (nuint)j)).StoreUnsafe(ref row, (nuint)j);
             }
         }
     }
@@ -543,10 +660,17 @@ public sealed unsafe class NetworkDataModel : ListXNode<NetworkDataModel>
             max = Math.Max(max, sums[j]);
         }
 
-        double total = 0;
         for (var j = 0; j < sums.Length; ++j)
         {
-            total += activations[j] = Math.Exp(sums[j] - max);
+            activations[j] = sums[j] - max;
+        }
+
+        ActivationFunction.Exp(activations, activations);
+
+        double total = 0;
+        for (var j = 0; j < activations.Length; ++j)
+        {
+            total += activations[j];
         }
 
         for (var j = 0; j < sums.Length; ++j)

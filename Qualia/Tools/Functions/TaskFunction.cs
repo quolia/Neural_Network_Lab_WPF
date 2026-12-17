@@ -983,6 +983,7 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
         // Input neuron activations by the pixel brightness. All the input neurons have the same activation function.
         private static readonly double[] s_activations = new double[256];
+        private static bool s_isOnlyPixelsActive;
         private static double s_inputInitial1 = double.NaN;
         private static ActivationFunction s_activationFunction;
         private static double s_activationFunctionParam;
@@ -1066,32 +1067,23 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
 
             var rand = Rand.RandomFlat.NextDouble();
 
-            var id = (int)(s_control.Images.Count * rand);
-            var image = s_control.Images[id];
-            while (image.Label != intNumber)
+            var labels = s_control.Labels;
+            var id = (int)(labels.Length * rand);
+            while (labels[id] != intNumber)
             {
                 ++id;
-                if (id == s_control.Images.Count)
+                if (id == labels.Length)
                 {
                     id = 0;
                 }
-
-                image = s_control.Images[id];
             }
 
             var inputLayer = network.Layers.First;
             RefreshActivations(network.InputInitial1, inputLayer.Neurons.First);
 
-            var x = inputLayer.X;
-            var pixels = image.Image;
-            for (var i = 0; i < x.Length; ++i)
-            {
-                x[i] = s_activations[pixels[i]];
-            }
+            SetInput(inputLayer, s_control.GetPixels(id));
 
-            Array.Copy(x, inputLayer.Activations, x.Length);
-
-            network.TargetOutputNeuronId = image.Label - _minNumber;
+            network.TargetOutputNeuronId = intNumber - _minNumber;
 
             var neuron = network.Layers.Last.Neurons.First;
             while (neuron != null)
@@ -1099,6 +1091,30 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
                 neuron.Target = (neuron.Id == network.TargetOutputNeuronId) ? neuron.PositiveTargetValue : neuron.NegativeTargetValue;
                 neuron = neuron.Next;
             }
+        }
+
+        private static void SetInput(LayerDataModel inputLayer, ReadOnlySpan<int> pixels)
+        {
+            var x = inputLayer.X;
+            var activeNeurons = inputLayer.ActiveNeurons;
+            var activations = s_activations;
+
+            Array.Fill(x, activations[0]);
+
+            for (var k = 0; k < pixels.Length; ++k)
+            {
+                var pixel = pixels[k];
+                var i = pixel >> 8;
+                x[i] = activations[pixel & 0xFF];
+                activeNeurons[k] = i;
+            }
+
+            Array.Copy(x, inputLayer.Activations, x.Length);
+
+            // If an input neuron is active only when its pixel is not empty, then the active neurons are already known.
+            inputLayer.ActiveNeuronsCount = pixels.Length;
+            inputLayer.IsActiveNeuronsAllNonZero = true;
+            inputLayer.IsActiveNeuronsReady = s_isOnlyPixelsActive;
         }
 
         private static void RefreshActivations(double inputInitial1, NeuronDataModel neuron)
@@ -1118,6 +1134,8 @@ public unsafe class TaskFunction : BaseFunction<TaskFunction>
             {
                 s_activations[i] = s_activationFunction.Do(inputInitial1 * i / 255, s_activationFunctionParam);
             }
+
+            s_isOnlyPixelsActive = s_activations[0] == 0 && Array.TrueForAll(s_activations[1..], activation => activation > 0);
         }
 
         public void RemoveFromConfig() => s_control.RemoveFromConfig();

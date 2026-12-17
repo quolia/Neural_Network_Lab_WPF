@@ -126,6 +126,34 @@ public unsafe class BackPropagationStrategy : BaseFunction<BackPropagationStrate
         }
     }
 
+    public sealed unsafe class SkipLearned
+    {
+        public static readonly string Description = "BP does not execute in the rounds where the network is already sure of the correct answer: every output differs from its target by less than 0.05.";
+
+        // Such rounds almost do not change the weights, but their BP takes as much time as in the other rounds.
+        private const double MAX_LEARNED_ERROR = 0.05;
+
+        public static readonly BackPropagationStrategy Instance = new(&Stub1,
+            &Stub1,
+            &Stub1,
+            &Stub1,
+            &Stub2,
+            &IsBackPropagationNeeded);
+
+        public static bool IsBackPropagationNeeded(NetworkDataModel network)
+        {
+            foreach (var neuron in network.Layers.Last.Neurons.Items)
+            {
+                if (MathX.Abs(neuron.Target - neuron.Activation) >= MAX_LEARNED_ERROR)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     public sealed unsafe class UntilNoErrorInLoop
     {
         public static readonly string Description = "BP executes in every round until all rounds in a loop are correct. BP does not execute until the next error round.";

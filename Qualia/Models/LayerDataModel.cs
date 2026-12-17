@@ -29,7 +29,7 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     public double[] Moments2;
 
     // Scratch buffers for FeedForward and BackPropagation:
-    // the indexes of the active neurons and their activation function derivatives.
+    // the indexes of the active neurons, and the activation function derivatives of the neurons.
     public readonly int[] ActiveNeurons;
     public readonly double[] Derivatives;
 
@@ -37,7 +37,12 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
     public int ActiveNeuronsCount;
     public bool IsActiveNeuronsAllNonZero;
 
-    // The errors of the next layer, padded as a row of Weights.
+    // True if the task has already filled ActiveNeurons together with the input, so FeedForward does not have to look for them.
+    // It is valid for one FeedForward only.
+    public bool IsActiveNeuronsReady;
+
+    // The sums and the errors of the next layer, padded as a row of Weights.
+    public readonly double[] NextSums;
     public readonly double[] NextErrors;
 
     public bool IsOutputLayer => Next == null;
@@ -56,6 +61,7 @@ public sealed class LayerDataModel : ListXNode<LayerDataModel>
         WeightsPerNeuron = weightsCountPerNeuron;
         WeightsStride = (weightsCountPerNeuron + Vector<double>.Count - 1) / Vector<double>.Count * Vector<double>.Count;
         Weights = new double[neuronsCount * WeightsStride];
+        NextSums = new double[WeightsStride];
         NextErrors = new double[WeightsStride];
 
         var neurons = new NeuronDataModel[neuronsCount];
