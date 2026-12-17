@@ -320,18 +320,18 @@ public sealed partial class InputDataPresenter : BaseUserControl
         }
     }
     
-    private void DrawPoint(double x, double y, double value, bool isData)
+    private void DrawPoint(System.Windows.Media.DrawingContext g, double x, double y, double value, bool isData)
     {
         var brush = value == 0
             ? System.Windows.Media.Brushes.CornflowerBlue
             : (isData
-                ? Draw.GetBrush(value)
-                : Draw.GetBrush(Draw.GetColor((byte)(255 * value),
+                ? Draw.GetCachedBrush(Draw.GetColor(value))
+                : Draw.GetCachedBrush(Draw.GetColor((byte)(255 * value),
                     in ColorsX.Green)));
 
-        CtlCanvas.DrawRectangle(brush,
+        g.DrawRectangle(brush,
             _penBlack,
-            ref Rects.Get(_pointSize * x,
+            new System.Windows.Rect(_pointSize * x,
                 _pointSize * y,
                 _pointSize,
                 _pointSize));
@@ -358,14 +358,18 @@ public sealed partial class InputDataPresenter : BaseUserControl
         }
 
         var maxStat = GetMaxStat();
+        var pointsPerRow = GetSnaps() * _pointsRearrangeSnap;
+
+        using var g = CtlCanvas.OpenVisual();
 
         for (var i = 0; i < _pointsCount; ++i)
         {
-            ref var pointPosition = ref GetPointPosition(i);
+            ref var pointPosition = ref GetPointPosition(i, pointsPerRow);
 
             if (_data[i] > _threshold)
             {
-                DrawPoint(pointPosition.X,
+                DrawPoint(g,
+                    pointPosition.X,
                     pointPosition.Y,
                     _data[i],
                     true);
@@ -374,7 +378,8 @@ public sealed partial class InputDataPresenter : BaseUserControl
             {
                 var statValue = maxStat > 0 ? _stat[i] / maxStat : 0;
 
-                DrawPoint(pointPosition.X,
+                DrawPoint(g,
+                    pointPosition.X,
                     pointPosition.Y,
                     statValue,
                     false);
@@ -392,11 +397,10 @@ public sealed partial class InputDataPresenter : BaseUserControl
         return _stat.Prepend(0).Max();
     }
 
-    private ref Point GetPointPosition(int pointNumber)
+    private ref Point GetPointPosition(int pointNumber, int pointsPerRow)
     {
-        var snaps = GetSnaps();
-        var y = (int)MathX.Ceiling((double)(pointNumber / (snaps * _pointsRearrangeSnap)));
-        var x = pointNumber - y * snaps * _pointsRearrangeSnap;
+        var y = pointNumber / pointsPerRow;
+        var x = pointNumber - y * pointsPerRow;
 
         return ref Points.Get(x, y);
     }

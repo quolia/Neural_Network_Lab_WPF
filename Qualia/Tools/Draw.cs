@@ -121,6 +121,10 @@ public static class Draw
     [ThreadStatic]
     private static Dictionary<(Color Color, double Thickness), Pen> s_cachedPens;
 
+    // Frozen brushes by color.
+    [ThreadStatic]
+    private static Dictionary<Color, Brush> s_cachedBrushes;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static System.Drawing.Color MediaColorToSystemColor(in Color wpfColor)
     {
@@ -221,6 +225,22 @@ public static class Draw
         return new(GetBrush(v, alpha), RenderSettings.ScaleThickness(width));
     }
 
+    // The same brush as GetBrush(color) gives, but shared and frozen: it must not be modified.
+    // Use it only for colors from a limited set, the cache is never cleared.
+    public static Brush GetCachedBrush(in Color color)
+    {
+        s_cachedBrushes ??= new();
+
+        if (!s_cachedBrushes.TryGetValue(color, out var brush))
+        {
+            brush = GetBrush(in color);
+            brush.Freeze();
+            s_cachedBrushes.Add(color, brush);
+        }
+
+        return brush;
+    }
+
     // The same pen as GetPen(v) gives, but shared and frozen: it must not be modified.
     public static Pen GetCachedPen(double v)
     {
@@ -234,7 +254,7 @@ public static class Draw
         var color = GetColor(v);
         if (!s_cachedPens.TryGetValue((color, thickness), out var pen))
         {
-            pen = new(GetBrush(in color), thickness);
+            pen = new(GetCachedBrush(in color), thickness);
             pen.Freeze();
             s_cachedPens.Add((color, thickness), pen);
         }
