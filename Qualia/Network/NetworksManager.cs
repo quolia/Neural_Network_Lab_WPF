@@ -196,12 +196,13 @@ public sealed class NetworksManager
             return;
         }
 
-        if (File.Exists(fileName))
+        var currentFileName = Config.Main.Get(Constants.Param.NetworksManagerName, "");
+        if (string.Equals(Path.GetFullPath(fileName), Path.GetFullPath(currentFileName), StringComparison.OrdinalIgnoreCase))
         {
-            File.Delete(fileName);
+            return; // The network is already in this file.
         }
 
-        File.Copy(Config.Main.Get(Constants.Param.NetworksManagerName, ""), fileName);
+        File.Copy(currentFileName, fileName, overwrite: true);
     }
 
     public NetworkDataModel CreateNetworkDataModel(object control)
@@ -406,7 +407,7 @@ public sealed class NetworksManager
     {
         SaveFileDialog saveDialog = new()
         {
-            InitialDirectory = App.WorkingDirectory + "Networks",
+            InitialDirectory = Path.GetFullPath(FileHelper.NetworksPath), // The dialog accepts only an absolute path.
             DefaultExt = "txt",
             Filter = "txt files (*.txt)|*.txt|All files (*.*)|*.*",
             FilterIndex = 2,
@@ -424,7 +425,7 @@ public sealed class NetworksManager
             Logger.LogException(ex);
         }
 
-        return yes ? saveDialog.FileName : null;
+        return yes ? FileHelper.GetRelativePath(saveDialog.FileName) : null;
     }
 
     private void ClearNetworks()

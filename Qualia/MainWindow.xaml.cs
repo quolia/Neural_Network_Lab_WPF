@@ -131,8 +131,10 @@ public sealed partial class Main : WindowResizeControl, IDisposable
 
         if (!File.Exists(fileName))
         {
-            fileName = App.WorkingDirectory + "Networks" + Path.DirectorySeparatorChar + Path.GetFileName(fileName);
+            fileName = Path.Combine(FileHelper.NetworksPath, Path.GetFileName(fileName));
         }
+
+        fileName = FileHelper.GetRelativePath(fileName);
 
         if (!File.Exists(fileName))
         {
@@ -1270,7 +1272,7 @@ public sealed partial class Main : WindowResizeControl, IDisposable
     {
         OpenFileDialog loadDialog = new()
         {
-            InitialDirectory = App.WorkingDirectory + "Networks",
+            InitialDirectory = Path.GetFullPath(FileHelper.NetworksPath), // The dialog accepts only an absolute path.
             DefaultExt = "txt",
             Filter = "txt files (*.txt)|*.txt|All files (*.*)|*.*",
             FilterIndex = 2,

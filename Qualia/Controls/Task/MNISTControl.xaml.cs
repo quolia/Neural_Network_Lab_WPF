@@ -14,11 +14,11 @@ public sealed partial class MNISTControl : BaseUserControl
 {
     public readonly List<MNISTImage> Images = new();
 
-    private readonly string _imagesGzPath = App.WorkingDirectory + "Datasets" + Path.DirectorySeparatorChar + "MNIST" + Path.DirectorySeparatorChar + "train-images-idx3-ubyte.gz";
-    private readonly string _labelsGzPath = App.WorkingDirectory + "Datasets" + Path.DirectorySeparatorChar + "MNIST" + Path.DirectorySeparatorChar + "train-labels-idx1-ubyte.gz";
+    private readonly string _imagesGzPath = Path.Combine(FileHelper.MnistPath, "train-images-idx3-ubyte.gz");
+    private readonly string _labelsGzPath = Path.Combine(FileHelper.MnistPath, "train-labels-idx1-ubyte.gz");
 
-    private readonly string _imagesPath = App.WorkingDirectory + "Datasets" + Path.DirectorySeparatorChar + "MNIST" + Path.DirectorySeparatorChar + "images.bin";
-    private readonly string _labelsPath = App.WorkingDirectory + "Datasets" + Path.DirectorySeparatorChar + "MNIST" + Path.DirectorySeparatorChar + "labels.bin";
+    private readonly string _imagesPath = Path.Combine(FileHelper.MnistPath, "images.bin");
+    private readonly string _labelsPath = Path.Combine(FileHelper.MnistPath, "labels.bin");
 
     public MNISTControl()
         : base(0)

@@ -15,19 +15,16 @@ public partial class App : Application
     {
         SetWorkingDirectory();
 
-        Logger.LogFileName = WorkingDirectory + "log.txt";
-
         AppDomain.CurrentDomain.UnhandledException += CurrentDomain_OnUnhandledException;
         TaskScheduler.UnobservedTaskException += TaskScheduler_OnUnobservedTaskException;
     }
-
-    public static string WorkingDirectory => Directory.GetCurrentDirectory() + Path.DirectorySeparatorChar;
 
     private const string WorkingFolderName = "Working";
 
     // The executable is built into Working\Bin\<Configuration>\<TargetFramework>\,
     // so the Working folder is found by walking up from the executable's folder.
     // This makes the program independent of the directory it was started from.
+    // All the file paths in the program are relative to this folder, see FileHelper.
     private static void SetWorkingDirectory()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

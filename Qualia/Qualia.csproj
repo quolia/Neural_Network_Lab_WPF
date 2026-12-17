@@ -60,7 +60,7 @@
   <PropertyGroup>
     <StartupObject>Qualia.App</StartupObject>
     <PlatformTarget>AnyCPU</PlatformTarget>
-    <BaseOutputPath>C:\Projects\GitHub\quolia\Neural_Network_Lab_WPF\Qualia\Working\Bin</BaseOutputPath>
+    <BaseOutputPath>Working\Bin\</BaseOutputPath>
     <!-- Build output goes to Working\Bin inside the project folder: keep it out of the project items. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Working\Bin\**</DefaultItemExcludes>
     <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
