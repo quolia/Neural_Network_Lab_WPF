@@ -5,7 +5,7 @@ public static class Constants
     public const int UnknownId = -1;
     public const double SkipValue = double.NaN;
 
-    public const int SquareRoot = 32;
+    public const int SquareRoot = 64;
     public const int SquareRootMNIST = 28;
 
     public const double LessThan1 = 1 - 0.000000000000001D;
